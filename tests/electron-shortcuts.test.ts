@@ -1,0 +1,314 @@
+import { describe, expect, it } from "vitest";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const shortcuts = require("../electron/electron-shortcuts.js") as {
+  REPEATABLE_SHORTCUT_ACTIONS: Set<string>;
+  GLOBAL_SHORTCUT_BINDINGS: Array<[string, string]>;
+  resolveBeforeInputShortcut: (
+    input: {
+      type?: string;
+      key?: string;
+      code?: string;
+      control?: boolean;
+      meta?: boolean;
+      shift?: boolean;
+      alt?: boolean;
+      isAutoRepeat?: boolean;
+    },
+    options?: { workspaceOpacityEligible?: boolean }
+  ) => string | null;
+  shouldSkipShortcutDispatch: (
+    lastDispatch: { action: string; at: number } | null | undefined,
+    action: string,
+    now?: number
+  ) => boolean;
+  getStealthTogglePlan: (opts: {
+    isHidden: boolean;
+    isMinimized?: boolean;
+    targetOpacity?: number;
+    userAlwaysOnTop?: boolean;
+    userContentProtection?: boolean;
+  }) => {
+    nextHidden: boolean;
+    mode: "hide" | "show-inactive";
+    shouldMinimize: boolean;
+    shouldRestoreIfMinimizedExternally?: boolean;
+    shouldFocus: boolean;
+    skipTaskbar: boolean;
+    ignoreMouseEvents: boolean;
+    opacity: number;
+    alwaysOnTop?: boolean;
+    alwaysOnTopLevel?: string;
+    contentProtection?: boolean;
+  };
+  SQUARE_WORKSPACE_WINDOW_SIZE: number;
+  clampWindowBoundsToWorkArea: (
+    bounds: { x?: number; y?: number; width?: number; height?: number },
+    workArea: { x: number; y: number; width: number; height: number }
+  ) => { x: number; y: number; width: number; height: number };
+  computeSquareWorkspaceBounds: (
+    currentBounds: { x?: number; y?: number; width?: number; height?: number },
+    workArea: { x: number; y: number; width: number; height: number },
+    targetSize?: number
+  ) => { x: number; y: number; width: number; height: number };
+  computeMovedBounds: (
+    bounds: { x: number; y: number; width: number; height: number },
+    workArea: { x: number; y: number; width: number; height: number },
+    action: string,
+    step?: number
+  ) => { x: number; y: number };
+  buildStealthOwnerWindowOptions: (platform?: string) => Record<string, unknown> | null;
+  buildStealthBrowserWindowOptions: (opts: {
+    platform?: string;
+    preloadPath: string;
+    iconPath: string;
+    parentWin?: unknown;
+  }) => Record<string, unknown>;
+  parseNativeWindowHandle: (buf: Buffer) => string | null;
+  buildWin32ToolWindowScript: (hwndDecimal: string | null) => string | null;
+};
+
+describe("electron desktop shortcuts and stealth toggle policy", () => {
+  it("registers all required global shortcuts including Alt+L/V/A/R/X/M/H, Ctrl+/, and opacity aliases", () => {
+    const map = new Map<string, string>(shortcuts.GLOBAL_SHORTCUT_BINDINGS);
+    expect(map.get("Alt+L")).toBe("toggle-listen");
+    expect(map.get("Alt+V")).toBe("toggle-mic");
+    expect(map.get("Alt+A")).toBe("ask-last-30s");
+    expect(map.get("Alt+R")).toBe("read-screen");
+    expect(map.get("Alt+X")).toBe("clear-input");
+    expect(map.get("Alt+M")).toBe("toggle-menu");
+    expect(map.get("Alt+H")).toBe("toggle-window");
+    expect(map.get("CommandOrControl+/")).toBe("toggle-window");
+    expect(map.get("CommandOrControl+numdiv")).toBe("toggle-window");
+    expect(map.get("CommandOrControl+Return")).toBe("send-prompt");
+    expect(map.get("CommandOrControl+Shift+Return")).toBe("analyze-screen");
+    expect(map.get("CommandOrControl+Alt+Return")).toBe("chat-mode");
+    expect(map.get("CommandOrControl+Shift+S")).toBe("capture-screen");
+    expect(map.get("CommandOrControl+Delete")).toBe("delete-last-screenshot");
+    expect(map.get("CommandOrControl+Q")).toBe("quit-app");
+    expect(map.get("CommandOrControl+Shift+R")).toBe("relaunch-app");
+    expect(map.get("CommandOrControl+Plus")).toBe("opacity-increase");
+    expect(map.get("CommandOrControl+Shift+=")).toBe("opacity-increase");
+    expect(map.get("CommandOrControl+=")).toBe("opacity-increase");
+    expect(map.get("CommandOrControl+numadd")).toBe("opacity-increase");
+    expect(map.get("CommandOrControl+-")).toBe("opacity-decrease");
+    expect(map.get("CommandOrControl+numsub")).toBe("opacity-decrease");
+  });
+
+  it("resolves focused Alt+* and Ctrl/Cmd+* shortcuts accurately by key and code", () => {
+    expect(shortcuts.resolveBeforeInputShortcut({ type: "keyDown", alt: true, key: "l", code: "KeyL" })).toBe("toggle-listen");
+    expect(shortcuts.resolveBeforeInputShortcut({ type: "keyDown", alt: true, key: "v", code: "KeyV" })).toBe("toggle-mic");
+    expect(shortcuts.resolveBeforeInputShortcut({ type: "keyDown", alt: true, key: "a", code: "KeyA" })).toBe("ask-last-30s");
+    expect(shortcuts.resolveBeforeInputShortcut({ type: "keyDown", alt: true, key: "r", code: "KeyR" })).toBe("read-screen");
+    expect(shortcuts.resolveBeforeInputShortcut({ type: "keyDown", alt: true, key: "x", code: "KeyX" })).toBe("clear-input");
+    expect(shortcuts.resolveBeforeInputShortcut({ type: "keyDown", alt: true, key: "m", code: "KeyM" })).toBe("toggle-menu");
+    expect(shortcuts.resolveBeforeInputShortcut({ type: "keyDown", alt: true, key: "h", code: "KeyH" })).toBe("toggle-window");
+
+    // AltGr (control + alt) on letter keys should not trigger Alt+* actions
+    expect(shortcuts.resolveBeforeInputShortcut({ type: "keyDown", control: true, alt: true, key: "l", code: "KeyL" })).toBeNull();
+
+    // Ctrl+/ variants
+    expect(shortcuts.resolveBeforeInputShortcut({ type: "keyDown", control: true, key: "/", code: "Slash" })).toBe("toggle-window");
+    expect(shortcuts.resolveBeforeInputShortcut({ type: "keyDown", meta: true, key: "/", code: "NumpadDivide" })).toBe("toggle-window");
+
+    // Enter variants
+    expect(shortcuts.resolveBeforeInputShortcut({ type: "keyDown", control: true, key: "Enter", code: "NumpadEnter" })).toBe("send-prompt");
+    expect(shortcuts.resolveBeforeInputShortcut({ type: "keyDown", control: true, shift: true, key: "Enter", code: "Enter" })).toBe("analyze-screen");
+    expect(shortcuts.resolveBeforeInputShortcut({ type: "keyDown", control: true, alt: true, key: "Enter", code: "Enter" })).toBe("chat-mode");
+
+    // Capture, Delete, Quit, Relaunch, Move
+    expect(shortcuts.resolveBeforeInputShortcut({ type: "keyDown", control: true, shift: true, key: "S", code: "KeyS" })).toBe("capture-screen");
+    expect(shortcuts.resolveBeforeInputShortcut({ type: "keyDown", control: true, key: "Delete", code: "Delete" })).toBe("delete-last-screenshot");
+    expect(shortcuts.resolveBeforeInputShortcut({ type: "keyDown", control: true, key: "q", code: "KeyQ" })).toBe("quit-app");
+    expect(shortcuts.resolveBeforeInputShortcut({ type: "keyDown", control: true, shift: true, key: "R", code: "KeyR" })).toBe("relaunch-app");
+    expect(shortcuts.resolveBeforeInputShortcut({ type: "keyDown", control: true, shift: true, key: "ArrowUp", code: "ArrowUp" })).toBe("move-window-up");
+    expect(shortcuts.resolveBeforeInputShortcut({ type: "keyDown", control: true, shift: true, key: "ArrowRight", code: "ArrowRight" })).toBe("move-window-right");
+  });
+
+  it("handles opacity shortcuts only on active workspace routes and supports Shift+=, =, +, and Numpad", () => {
+    expect(
+      shortcuts.resolveBeforeInputShortcut(
+        { type: "keyDown", control: true, shift: true, key: "+", code: "Equal" },
+        { workspaceOpacityEligible: false }
+      )
+    ).toBeNull();
+
+    for (const input of [
+      { type: "keyDown", control: true, shift: true, key: "+", code: "Equal" },
+      { type: "keyDown", control: true, key: "=", code: "Equal" },
+      { type: "keyDown", control: true, key: "+", code: "NumpadAdd" }
+    ]) {
+      expect(shortcuts.resolveBeforeInputShortcut(input, { workspaceOpacityEligible: true })).toBe("opacity-increase");
+    }
+
+    for (const input of [
+      { type: "keyDown", control: true, key: "-", code: "Minus" },
+      { type: "keyDown", control: true, key: "-", code: "NumpadSubtract" }
+    ]) {
+      expect(shortcuts.resolveBeforeInputShortcut(input, { workspaceOpacityEligible: true })).toBe("opacity-decrease");
+    }
+  });
+
+  it("blocks auto-repeat on toggle actions while allowing continuous repeat on move and opacity", () => {
+    expect(
+      shortcuts.resolveBeforeInputShortcut({ type: "keyDown", control: true, key: "/", code: "Slash", isAutoRepeat: true })
+    ).toBeNull();
+    expect(
+      shortcuts.resolveBeforeInputShortcut({ type: "keyDown", alt: true, key: "l", code: "KeyL", isAutoRepeat: true })
+    ).toBeNull();
+    expect(
+      shortcuts.resolveBeforeInputShortcut({ type: "keyDown", control: true, shift: true, key: "ArrowLeft", code: "ArrowLeft", isAutoRepeat: true })
+    ).toBe("move-window-left");
+    expect(
+      shortcuts.resolveBeforeInputShortcut(
+        { type: "keyDown", control: true, key: "-", code: "Minus", isAutoRepeat: true },
+        { workspaceOpacityEligible: true }
+      )
+    ).toBe("opacity-decrease");
+  });
+
+  it("deduplicates double globalShortcut + before-input-event dispatches safely", () => {
+    expect(shortcuts.shouldSkipShortcutDispatch({ action: "toggle-window", at: 1000 }, "toggle-window", 1120)).toBe(true);
+    expect(shortcuts.shouldSkipShortcutDispatch({ action: "toggle-window", at: 1000 }, "toggle-window", 1250)).toBe(false);
+    expect(shortcuts.shouldSkipShortcutDispatch({ action: "move-window-up", at: 1000 }, "move-window-up", 1025)).toBe(true);
+    expect(shortcuts.shouldSkipShortcutDispatch({ action: "move-window-up", at: 1000 }, "move-window-up", 1060)).toBe(false);
+  });
+
+  it("plans non-minimizing, non-focus-stealing stealth hide and show-inactive transitions", () => {
+    const hidePlan = shortcuts.getStealthTogglePlan({
+      isHidden: false,
+      targetOpacity: 0.8,
+      userAlwaysOnTop: true,
+      userContentProtection: true
+    });
+    expect(hidePlan).toEqual({
+      nextHidden: true,
+      mode: "hide",
+      shouldMinimize: false,
+      shouldFocus: false,
+      skipTaskbar: true,
+      ignoreMouseEvents: true,
+      opacity: 0
+    });
+
+    const showPlan = shortcuts.getStealthTogglePlan({
+      isHidden: true,
+      isMinimized: false,
+      targetOpacity: 0.8,
+      userAlwaysOnTop: true,
+      userContentProtection: true
+    });
+    expect(showPlan).toEqual({
+      nextHidden: false,
+      mode: "show-inactive",
+      shouldMinimize: false,
+      shouldRestoreIfMinimizedExternally: false,
+      shouldFocus: false,
+      skipTaskbar: true,
+      ignoreMouseEvents: false,
+      opacity: 0.8,
+      alwaysOnTop: true,
+      alwaysOnTopLevel: "screen-saver",
+      contentProtection: true
+    });
+  });
+
+  it("clamps moved window bounds inside the display workArea", () => {
+    const bounds = { x: 10, y: 10, width: 900, height: 550 };
+    const workArea = { x: 0, y: 0, width: 1440, height: 900 };
+    expect(shortcuts.computeMovedBounds(bounds, workArea, "move-window-left", 24)).toEqual({ x: 0, y: 10 });
+    expect(shortcuts.computeMovedBounds(bounds, workArea, "move-window-up", 24)).toEqual({ x: 10, y: 0 });
+    expect(shortcuts.computeMovedBounds({ x: 530, y: 340, width: 900, height: 550 }, workArea, "move-window-right", 24)).toEqual({
+      x: 540,
+      y: 340
+    });
+  });
+
+  it("builds permanent taskbar-hidden BrowserWindow and Win32 hidden-owner options", () => {
+    const winOwner = shortcuts.buildStealthOwnerWindowOptions("win32");
+    expect(winOwner).toMatchObject({
+      show: false,
+      skipTaskbar: true,
+      focusable: false,
+      minimizable: false,
+      maximizable: false,
+      width: 0,
+      height: 0
+    });
+    expect(shortcuts.buildStealthOwnerWindowOptions("darwin")).toBeNull();
+
+    const fakeParent = { id: "owner" };
+    const winOpts = shortcuts.buildStealthBrowserWindowOptions({
+      platform: "win32",
+      preloadPath: "preload.js",
+      iconPath: "icon.png",
+      parentWin: fakeParent
+    });
+    expect(winOpts).toMatchObject({
+      show: false,
+      skipTaskbar: true,
+      minimizable: false,
+      maximizable: false,
+      autoHideMenuBar: true,
+      alwaysOnTop: true,
+      parent: fakeParent
+    });
+
+    const macOpts = shortcuts.buildStealthBrowserWindowOptions({
+      platform: "darwin",
+      preloadPath: "preload.js",
+      iconPath: "icon.png",
+      parentWin: fakeParent
+    });
+    expect(macOpts.parent).toBeUndefined();
+    expect(macOpts.skipTaskbar).toBe(true);
+    expect(macOpts.show).toBe(false);
+  });
+
+  it("parses Win32 native HWND buffers and builds safe WS_EX_TOOLWINDOW enforcement scripts", () => {
+    const buf64 = Buffer.alloc(8);
+    buf64.writeBigUInt64LE(0x1234abcd56n, 0);
+    expect(shortcuts.parseNativeWindowHandle(buf64)).toBe(0x1234abcd56n.toString());
+
+    const buf32 = Buffer.alloc(4);
+    buf32.writeUInt32LE(0x0045012a, 0);
+    expect(shortcuts.parseNativeWindowHandle(buf32)).toBe(String(0x0045012a));
+
+    expect(shortcuts.parseNativeWindowHandle(Buffer.alloc(8))).toBeNull();
+
+    const script = shortcuts.buildWin32ToolWindowScript("4522282");
+    expect(script).toContain("WS_EX_TOOLWINDOW");
+    expect(script).toContain("WS_EX_APPWINDOW");
+    expect(script).toContain("ApplyToolWindow('4522282')");
+    expect(shortcuts.buildWin32ToolWindowScript("0")).toBeNull();
+    expect(shortcuts.buildWin32ToolWindowScript("123; Start-Process calc")).toBeNull();
+  });
+
+  it("computes square Electron workspace window bounds centered and clamped inside workArea", () => {
+    const workArea = { x: 0, y: 0, width: 1440, height: 900 };
+    const square = shortcuts.computeSquareWorkspaceBounds(
+      { x: 200, y: 150, width: 900, height: 550 },
+      workArea
+    );
+    expect(square.width).toBe(shortcuts.SQUARE_WORKSPACE_WINDOW_SIZE);
+    expect(square.height).toBe(shortcuts.SQUARE_WORKSPACE_WINDOW_SIZE);
+    expect(square.width).toBe(square.height);
+    expect(square.x).toBeGreaterThanOrEqual(0);
+    expect(square.y).toBeGreaterThanOrEqual(0);
+
+    const smallScreen = { x: 0, y: 0, width: 460, height: 500 };
+    const clampedSquare = shortcuts.computeSquareWorkspaceBounds(
+      { x: 0, y: 0, width: 900, height: 550 },
+      smallScreen
+    );
+    expect(clampedSquare.width).toBe(436);
+    expect(clampedSquare.height).toBe(436);
+
+    const restored = shortcuts.clampWindowBoundsToWorkArea(
+      { x: 1300, y: 700, width: 900, height: 550 },
+      workArea
+    );
+    expect(restored).toEqual({ x: 540, y: 350, width: 900, height: 550 });
+  });
+});
