@@ -34,11 +34,12 @@ const {
   SQUARE_WORKSPACE_WINDOW_SIZE,
   resolveBeforeInputShortcut,
   shouldSkipShortcutDispatch,
+  getInitialRevealPlan,
   getStealthTogglePlan,
   clampWindowBoundsToWorkArea,
+  buildInitialStealthWindowBounds,
   computeSquareWorkspaceBounds,
   computeMovedBounds,
-  buildStealthOwnerWindowOptions,
   buildStealthBrowserWindowOptions,
   parseNativeWindowHandle,
   buildWin32ToolWindowScript
@@ -53,7 +54,6 @@ const serverHealthUrl = `http://127.0.0.1:${serverPort}/api/health`;
 
 let serverProcess = null;
 let mainWin = null;
-let stealthOwnerWin = null;
 let captureInProgress = false;
 let stealthHidden = false;
 let userAlwaysOnTop = true;
@@ -64,6 +64,7 @@ let isSquareWorkspaceMode = false;
 let normalBounds = { width: 900, height: 550 };
 let lastShortcutDispatch = { action: "", at: 0 };
 let win32ToolWindowPromise = null;
+let queuedWin32ToolWindowOptions = null;
 
 function hideAppFromMacDock() {
   if (process.platform !== "darwin") return;
@@ -77,28 +78,38 @@ function hideAppFromMacDock() {
   } catch {}
 }
 
-function getOrCreateStealthOwnerWindow() {
-  if (process.platform !== "win32") return null;
-  if (stealthOwnerWin && !stealthOwnerWin.isDestroyed()) return stealthOwnerWin;
-  const ownerOpts = buildStealthOwnerWindowOptions("win32");
-  if (!ownerOpts) return null;
-  stealthOwnerWin = new BrowserWindow(ownerOpts);
+function getActiveDisplayWorkArea(win = null) {
   try {
-    stealthOwnerWin.setSkipTaskbar(true);
-    stealthOwnerWin.setIgnoreMouseEvents(true);
+    if (win && !win.isDestroyed()) {
+      const display = screen.getDisplayMatching(win.getBounds()) || screen.getPrimaryDisplay();
+      if (display?.workArea) return display.workArea;
+    }
+    const cursorPoint = screen.getCursorScreenPoint();
+    const cursorDisplay = screen.getDisplayNearestPoint(cursorPoint) || screen.getPrimaryDisplay();
+    if (cursorDisplay?.workArea) return cursorDisplay.workArea;
   } catch {}
-  return stealthOwnerWin;
+  return { x: 0, y: 0, width: 1280, height: 800 };
 }
 
-function enforceWin32ToolWindowStyle(win) {
+function enforceWin32ToolWindowStyle(win, options = {}) {
   if (process.platform !== "win32" || !win || win.isDestroyed()) {
     return Promise.resolve(false);
   }
-  if (win32ToolWindowPromise) return win32ToolWindowPromise;
+  const normalized = {
+    alwaysOnTop: options.alwaysOnTop !== undefined ? Boolean(options.alwaysOnTop) : userAlwaysOnTop,
+    ensureVisible: Boolean(options.ensureVisible)
+  };
+  if (win32ToolWindowPromise) {
+    queuedWin32ToolWindowOptions = {
+      alwaysOnTop: normalized.alwaysOnTop,
+      ensureVisible: Boolean(queuedWin32ToolWindowOptions?.ensureVisible || normalized.ensureVisible)
+    };
+    return win32ToolWindowPromise;
+  }
   win32ToolWindowPromise = new Promise((resolve) => {
     try {
       const hwnd = parseNativeWindowHandle(win.getNativeWindowHandle());
-      const script = buildWin32ToolWindowScript(hwnd);
+      const script = buildWin32ToolWindowScript(hwnd, normalized);
       if (!script) {
         resolve(false);
         return;
@@ -114,7 +125,7 @@ function enforceWin32ToolWindowStyle(win) {
           ps.kill();
         } catch {}
         resolve(false);
-      }, 2000);
+      }, 2500);
       timer.unref?.();
       ps.once("error", () => {
         clearTimeout(timer);
@@ -129,6 +140,11 @@ function enforceWin32ToolWindowStyle(win) {
     }
   }).finally(() => {
     win32ToolWindowPromise = null;
+    const nextOptions = queuedWin32ToolWindowOptions;
+    queuedWin32ToolWindowOptions = null;
+    if (nextOptions && win && !win.isDestroyed()) {
+      void enforceWin32ToolWindowStyle(win, nextOptions);
+    }
   });
   return win32ToolWindowPromise;
 }
@@ -246,6 +262,90 @@ async function waitForWindowHidden(win) {
   await sleep(110);
 }
 
+function showStealthWindowInactive(win, options = {}) {
+  if (!win || win.isDestroyed() || stealthHidden) return false;
+  const activeUrl = win.webContents?.getURL?.() || serverUrl;
+  const rawOpacity =
+    typeof options.targetOpacity === "number"
+      ? options.targetOpacity
+      : getEffectiveOpacityForUrl(activeUrl);
+  const plan = getInitialRevealPlan({
+    targetOpacity: rawOpacity,
+    userAlwaysOnTop,
+    userContentProtection
+  });
+
+  hideAppFromMacDock();
+
+  if (options.clampBoundsToWorkArea) {
+    try {
+      const workArea = getActiveDisplayWorkArea(win);
+      const clamped = clampWindowBoundsToWorkArea(win.getBounds(), workArea);
+      win.setBounds(clamped, false);
+    } catch (err) {
+      console.warn("Could not clamp window bounds before reveal:", err?.message || err);
+    }
+  }
+
+  try {
+    win.setSkipTaskbar(plan.skipTaskbar);
+    win.setIgnoreMouseEvents(plan.ignoreMouseEvents);
+    if (win.isMinimized()) {
+      win.restore();
+    }
+    win.setOpacity(plan.preShowOpacity);
+    win.showInactive();
+
+    if (process.platform === "darwin") {
+      try {
+        win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+      } catch {}
+    }
+
+    if (plan.enforceTopmostAfterShow) {
+      try {
+        if (win.isAlwaysOnTop()) {
+          win.setAlwaysOnTop(false);
+        }
+        win.setAlwaysOnTop(true, plan.alwaysOnTopLevel);
+      } catch {
+        try {
+          win.setAlwaysOnTop(true);
+        } catch {}
+      }
+    } else {
+      try {
+        win.setAlwaysOnTop(false);
+      } catch {}
+    }
+
+    if (typeof win.moveTop === "function") {
+      win.moveTop();
+    }
+    win.setSkipTaskbar(true);
+    win.setContentProtection(plan.contentProtection);
+    win.setOpacity(plan.opacity);
+  } catch (err) {
+    console.error("Failed during stealth showInactive reveal:", err);
+    try {
+      win.setSkipTaskbar(true);
+      win.setIgnoreMouseEvents(false);
+      win.setOpacity(plan.opacity);
+      win.showInactive();
+      if (typeof win.moveTop === "function") win.moveTop();
+    } catch (fallbackErr) {
+      console.error("Fallback stealth showInactive reveal failed:", fallbackErr);
+      return false;
+    }
+  }
+
+  void enforceWin32ToolWindowStyle(win, {
+    alwaysOnTop: userAlwaysOnTop,
+    ensureVisible: true
+  });
+  return true;
+}
+
 function restoreWindow(win, state) {
   if (!win || win.isDestroyed()) return;
   if (stealthHidden || !state.wasVisible) {
@@ -261,28 +361,25 @@ function restoreWindow(win, state) {
     typeof state.opacity === "number"
       ? state.opacity
       : getEffectiveOpacityForUrl(win.webContents?.getURL?.() || "");
-  try {
-    win.setSkipTaskbar(true);
-    win.setIgnoreMouseEvents(false);
-    win.setOpacity(0);
-    if (state.wasFocused) {
-      win.show();
-    } else {
-      win.showInactive();
-      if (typeof win.moveTop === "function") win.moveTop();
-    }
-    applyStealthWindowProperties(win);
-    win.setOpacity(targetOpacity);
-  } catch {
-    // Ensure best-effort restore never throws
+  if (state.wasFocused) {
     try {
       win.setSkipTaskbar(true);
       win.setIgnoreMouseEvents(false);
-      win.showInactive();
+      win.setOpacity(targetOpacity);
+      win.show();
       applyStealthWindowProperties(win);
       win.setOpacity(targetOpacity);
-    } catch {}
+      void enforceWin32ToolWindowStyle(win, {
+        alwaysOnTop: userAlwaysOnTop,
+        ensureVisible: true
+      });
+    } catch (err) {
+      console.warn("Focused window restore fell back to showInactive:", err?.message || err);
+      showStealthWindowInactive(win, { targetOpacity });
+    }
+    return;
   }
+  showStealthWindowInactive(win, { targetOpacity });
 }
 
 async function captureVisibleScreenBuffer(win) {
@@ -553,13 +650,19 @@ function configureApplicationMenu() {
 
 function createWindow() {
   hideAppFromMacDock();
-  const ownerWin = getOrCreateStealthOwnerWindow();
+  const initialWorkArea = getActiveDisplayWorkArea(null);
+  const initialBounds = buildInitialStealthWindowBounds(initialWorkArea, {
+    width: 900,
+    height: 550
+  });
+  normalBounds = initialBounds;
+
   const win = new BrowserWindow(
     buildStealthBrowserWindowOptions({
       platform: process.platform,
       preloadPath: path.join(__dirname, "preload.js"),
       iconPath: path.join(ROOT_DIR, "public", "window-icon.png"),
-      parentWin: ownerWin
+      initialBounds
     })
   );
   mainWin = win;
@@ -595,12 +698,6 @@ function createWindow() {
   win.on("closed", () => {
     mainWin = null;
     isSquareWorkspaceMode = false;
-    if (stealthOwnerWin && !stealthOwnerWin.isDestroyed()) {
-      try {
-        stealthOwnerWin.destroy();
-      } catch {}
-    }
-    stealthOwnerWin = null;
   });
 
   // Keep all desktop shortcuts responsive while the overlay is focused even when Windows
@@ -616,6 +713,31 @@ function createWindow() {
     }
   });
 
+  let initialWindowShown = false;
+  let initialRevealInProgress = false;
+  const revealInitialWindow = async () => {
+    if (initialWindowShown || initialRevealInProgress || win.isDestroyed() || stealthHidden) return;
+    initialRevealInProgress = true;
+    try {
+      applyStealthWindowProperties(win);
+      await Promise.race([
+        enforceWin32ToolWindowStyle(win, { alwaysOnTop: userAlwaysOnTop, ensureVisible: false }),
+        sleep(250)
+      ]);
+      if (win.isDestroyed() || stealthHidden) return;
+      const shown = showStealthWindowInactive(win, {
+        clampBoundsToWorkArea: true
+      });
+      if (shown) {
+        initialWindowShown = true;
+        syncWindowOpacityForUrl(win);
+        console.log("Desktop window revealed via showInactive (hidden from taskbar).");
+      }
+    } finally {
+      initialRevealInProgress = false;
+    }
+  };
+
   win.webContents.on("did-navigate", (_event, url) => {
     syncWindowOpacityForUrl(win, url);
     reassertStealthWindow();
@@ -627,6 +749,9 @@ function createWindow() {
     const loadedUrl = win.webContents.getURL();
     syncWindowOpacityForUrl(win, loadedUrl);
     reassertStealthWindow();
+    if (!stealthHidden && (!initialWindowShown || !win.isVisible())) {
+      void revealInitialWindow();
+    }
     console.log(`Desktop UI loaded from ${loadedUrl}`);
   });
   win.webContents.on("did-fail-load", (_event, code, description, url) => {
@@ -634,32 +759,17 @@ function createWindow() {
     void revealInitialWindow();
   });
 
-  let initialWindowShown = false;
-  const revealInitialWindow = async () => {
-    if (initialWindowShown || win.isDestroyed() || stealthHidden) return;
-    initialWindowShown = true;
-    applyStealthWindowProperties(win);
-    await Promise.race([enforceWin32ToolWindowStyle(win), sleep(450)]);
-    if (win.isDestroyed() || stealthHidden) return;
-    try {
-      win.setSkipTaskbar(true);
-      win.setOpacity(0);
-      win.showInactive();
-      if (typeof win.moveTop === "function") win.moveTop();
-      applyStealthWindowProperties(win);
-      syncWindowOpacityForUrl(win);
-    } catch {}
-  };
-
   win.once("ready-to-show", () => {
     void revealInitialWindow();
   });
   setTimeout(() => {
-    void revealInitialWindow();
-  }, 1500);
+    if (!win.isDestroyed() && !stealthHidden && (!initialWindowShown || !win.isVisible())) {
+      void revealInitialWindow();
+    }
+  }, 1200);
 
   // Enforce Win32 WS_EX_TOOLWINDOW immediately while still unshown
-  void enforceWin32ToolWindowStyle(win);
+  void enforceWin32ToolWindowStyle(win, { alwaysOnTop: userAlwaysOnTop, ensureVisible: false });
 
   win.loadURL(serverUrl);
 }
@@ -690,19 +800,7 @@ function dispatchDesktopShortcut(action) {
         win.hide();
       } catch {}
     } else {
-      try {
-        win.setSkipTaskbar(true);
-        if (plan.shouldRestoreIfMinimizedExternally && win.isMinimized()) {
-          win.restore();
-        }
-        win.setIgnoreMouseEvents(false);
-        win.setOpacity(0);
-        win.showInactive();
-        if (typeof win.moveTop === "function") win.moveTop();
-        applyStealthWindowProperties(win);
-        win.setOpacity(plan.opacity);
-        void enforceWin32ToolWindowStyle(win);
-      } catch {}
+      showStealthWindowInactive(win, { targetOpacity: plan.opacity });
     }
     return;
   }
@@ -847,12 +945,6 @@ app.on("window-all-closed", () => {
 
 app.on("will-quit", async () => {
   globalShortcut.unregisterAll();
-  if (stealthOwnerWin && !stealthOwnerWin.isDestroyed()) {
-    try {
-      stealthOwnerWin.destroy();
-    } catch {}
-    stealthOwnerWin = null;
-  }
   await terminateOcrWorker();
   if (serverProcess) {
     serverProcess.kill();

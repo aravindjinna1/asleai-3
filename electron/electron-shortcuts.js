@@ -110,6 +110,33 @@ function shouldSkipShortcutDispatch(lastDispatch, action, now = Date.now()) {
   return now - Number(lastDispatch.at || 0) < windowMs;
 }
 
+function clampVisibleWindowOpacity(value, fallback = 1) {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) return fallback;
+  return Math.max(0.35, Math.min(1, Math.round(numeric * 100) / 100));
+}
+
+function getInitialRevealPlan({
+  targetOpacity = 1,
+  userAlwaysOnTop = true,
+  userContentProtection = true
+} = {}) {
+  const visibleOpacity = clampVisibleWindowOpacity(targetOpacity, 1);
+  return {
+    nextHidden: false,
+    mode: "show-inactive",
+    shouldFocus: false,
+    skipTaskbar: true,
+    ignoreMouseEvents: false,
+    preShowOpacity: visibleOpacity,
+    opacity: visibleOpacity,
+    alwaysOnTop: Boolean(userAlwaysOnTop),
+    alwaysOnTopLevel: userAlwaysOnTop ? "screen-saver" : "normal",
+    contentProtection: Boolean(userContentProtection),
+    enforceTopmostAfterShow: Boolean(userAlwaysOnTop)
+  };
+}
+
 function getStealthTogglePlan({
   isHidden,
   isMinimized = false,
@@ -137,7 +164,7 @@ function getStealthTogglePlan({
     shouldFocus: false,
     skipTaskbar: true,
     ignoreMouseEvents: false,
-    opacity: targetOpacity,
+    opacity: clampVisibleWindowOpacity(targetOpacity, 1),
     alwaysOnTop: Boolean(userAlwaysOnTop),
     alwaysOnTopLevel: userAlwaysOnTop ? "screen-saver" : "normal",
     contentProtection: Boolean(userContentProtection)
@@ -167,6 +194,16 @@ function clampWindowBoundsToWorkArea(bounds, workArea) {
     width,
     height
   };
+}
+
+function buildInitialStealthWindowBounds(workArea, defaultSize = { width: 900, height: 550 }) {
+  return clampWindowBoundsToWorkArea(
+    {
+      width: Number(defaultSize?.width || 900),
+      height: Number(defaultSize?.height || 550)
+    },
+    workArea
+  );
 }
 
 function computeSquareWorkspaceBounds(currentBounds, workArea, targetSize = SQUARE_WORKSPACE_WINDOW_SIZE) {
@@ -237,16 +274,17 @@ function buildStealthBrowserWindowOptions({
   platform = process.platform,
   preloadPath,
   iconPath,
-  parentWin = null
+  initialBounds = null
 }) {
   const options = {
     title: "Quick Round AI",
     icon: iconPath,
-    width: 900,
-    height: 550,
+    width: Number(initialBounds?.width || 900),
+    height: Number(initialBounds?.height || 550),
     show: false,
     skipTaskbar: true,
     transparent: false,
+    backgroundColor: "#0b1120",
     frame: true,
     autoHideMenuBar: true,
     alwaysOnTop: true,
@@ -264,9 +302,14 @@ function buildStealthBrowserWindowOptions({
       sandbox: true
     }
   };
-  if (platform === "win32" && parentWin) {
-    options.parent = parentWin;
+  if (Number.isFinite(Number(initialBounds?.x)) && Number.isFinite(Number(initialBounds?.y))) {
+    options.x = Math.round(Number(initialBounds.x));
+    options.y = Math.round(Number(initialBounds.y));
   }
+  // Never attach an unshown 0x0 offscreen parent window: on Win32/Electron it can suppress
+  // showInactive() rendering and clip/occlude the child. Taskbar & Alt+Tab hiding is handled
+  // directly via skipTaskbar + WS_EX_TOOLWINDOW (& ~WS_EX_APPWINDOW).
+  void platform;
   return options;
 }
 
@@ -281,9 +324,14 @@ function parseNativeWindowHandle(buf) {
   return value > 0n ? value.toString() : null;
 }
 
-function buildWin32ToolWindowScript(hwndDecimal) {
+function buildWin32ToolWindowScript(hwndDecimal, options = {}) {
   const clean = String(hwndDecimal || "").trim();
   if (!/^[1-9]\d*$/.test(clean)) return null;
+  const alwaysOnTop = options.alwaysOnTop !== false;
+  const ensureVisible = Boolean(options.ensureVisible);
+  const insertAfterExpr = alwaysOnTop ? "new IntPtr(-1)" : "IntPtr.Zero";
+  const zOrderFlag = alwaysOnTop ? "" : " | 0x0004";
+  const showFlag = ensureVisible ? " | 0x0040" : "";
   return [
     "$ErrorActionPreference = 'Stop'",
     "Add-Type -TypeDefinition @'",
@@ -305,12 +353,12 @@ function buildWin32ToolWindowScript(hwndDecimal) {
     "    const int GWL_EXSTYLE = -20;",
     "    const long WS_EX_TOOLWINDOW = 0x00000080L;",
     "    const long WS_EX_APPWINDOW = 0x00040000L;",
-    "    const uint SWP_FLAGS = 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020;",
+    `    const uint SWP_FLAGS = 0x0001 | 0x0002 | 0x0010 | 0x0020${zOrderFlag}${showFlag};`,
     "    long exStyle = IntPtr.Size == 8 ? GetWindowLongPtr64(hWnd, GWL_EXSTYLE).ToInt64() : (long)GetWindowLong32(hWnd, GWL_EXSTYLE);",
     "    long next = (exStyle | WS_EX_TOOLWINDOW) & ~WS_EX_APPWINDOW;",
     "    if (IntPtr.Size == 8) SetWindowLongPtr64(hWnd, GWL_EXSTYLE, new IntPtr(next));",
     "    else SetWindowLong32(hWnd, GWL_EXSTYLE, unchecked((int)next));",
-    "    SetWindowPos(hWnd, IntPtr.Zero, 0, 0, 0, 0, SWP_FLAGS);",
+    `    SetWindowPos(hWnd, ${insertAfterExpr}, 0, 0, 0, 0, SWP_FLAGS);`,
     "  }",
     "}",
     "'@",
@@ -324,8 +372,11 @@ module.exports = {
   SQUARE_WORKSPACE_WINDOW_SIZE,
   resolveBeforeInputShortcut,
   shouldSkipShortcutDispatch,
+  clampVisibleWindowOpacity,
+  getInitialRevealPlan,
   getStealthTogglePlan,
   clampWindowBoundsToWorkArea,
+  buildInitialStealthWindowBounds,
   computeSquareWorkspaceBounds,
   computeMovedBounds,
   buildStealthOwnerWindowOptions,

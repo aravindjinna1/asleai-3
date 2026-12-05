@@ -194,10 +194,14 @@ async function main() {
     delete electronEnv.ELECTRON_RUN_AS_NODE;
     console.log("Opening Quick Round AI desktop window...");
     electronEnv.QR_DEV_RUNNER = "1";
+    const electronArgs =
+      process.platform === "linux" || process.env.QR_DISABLE_GPU === "1"
+        ? [".", "--disable-gpu", "--in-process-gpu", "--disable-gpu-sandbox"]
+        : ["."];
     while (!shuttingDown) {
       electronProcess = spawn(
         electronPath,
-        [".", "--disable-gpu", "--in-process-gpu", "--disable-gpu-sandbox"],
+        electronArgs,
         {
           cwd: ROOT_DIR,
           env: electronEnv,

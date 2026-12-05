@@ -16,12 +16,12 @@ import {
 import {
   cyclePlacementReviewIndex,
   filterPlacementReviews,
-  getCompanyMonogram,
   PLACEMENT_REVIEWS,
   type HiringTrack,
   type PlacementReview,
   type ReviewAccent
 } from "@/shared/placement-reviews";
+import { CompanyLogoBadge } from "./CompanyLogo";
 
 const ACCENT_STYLES: Record<
   ReviewAccent,
@@ -91,7 +91,6 @@ function ReviewProfileCard({
   tabIndex?: number;
 }) {
   const accent = ACCENT_STYLES[review.accent];
-  const monogram = getCompanyMonogram(review.company);
 
   return (
     <button
@@ -103,7 +102,7 @@ function ReviewProfileCard({
       className={`group w-[332px] sm:w-[392px] text-left rounded-3xl bg-white p-6 flex flex-col justify-between gap-4 shrink-0 cursor-pointer shadow-[0_14px_40px_-14px_rgba(15,23,42,0.08),0_2px_8px_-2px_rgba(15,23,42,0.04)] transition-all duration-200 hover:-translate-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7c3aed] ${accent.cardHoverShadow}`}
     >
       <div>
-        {/* Candidate Header + Company Monogram */}
+        {/* Candidate Header + Official Company Logo */}
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <span
@@ -120,13 +119,8 @@ function ReviewProfileCard({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <span
-              aria-hidden="true"
-              className={`w-7 h-7 rounded-xl flex items-center justify-center font-mono text-[10px] font-bold ${accent.monogramBg}`}
-            >
-              {monogram}
-            </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <CompanyLogoBadge company={review.company} size="sm" />
             <span className="font-landing-sans text-xs font-bold text-[#0f172a] whitespace-nowrap">
               {review.company}
             </span>

@@ -23,6 +23,23 @@ const shortcuts = require("../electron/electron-shortcuts.js") as {
     action: string,
     now?: number
   ) => boolean;
+  getInitialRevealPlan: (opts?: {
+    targetOpacity?: number;
+    userAlwaysOnTop?: boolean;
+    userContentProtection?: boolean;
+  }) => {
+    nextHidden: boolean;
+    mode: "show-inactive";
+    shouldFocus: boolean;
+    skipTaskbar: boolean;
+    ignoreMouseEvents: boolean;
+    preShowOpacity: number;
+    opacity: number;
+    alwaysOnTop: boolean;
+    alwaysOnTopLevel: string;
+    contentProtection: boolean;
+    enforceTopmostAfterShow: boolean;
+  };
   getStealthTogglePlan: (opts: {
     isHidden: boolean;
     isMinimized?: boolean;
@@ -47,6 +64,10 @@ const shortcuts = require("../electron/electron-shortcuts.js") as {
     bounds: { x?: number; y?: number; width?: number; height?: number },
     workArea: { x: number; y: number; width: number; height: number }
   ) => { x: number; y: number; width: number; height: number };
+  buildInitialStealthWindowBounds: (
+    workArea: { x: number; y: number; width: number; height: number },
+    defaultSize?: { width?: number; height?: number }
+  ) => { x: number; y: number; width: number; height: number };
   computeSquareWorkspaceBounds: (
     currentBounds: { x?: number; y?: number; width?: number; height?: number },
     workArea: { x: number; y: number; width: number; height: number },
@@ -63,10 +84,13 @@ const shortcuts = require("../electron/electron-shortcuts.js") as {
     platform?: string;
     preloadPath: string;
     iconPath: string;
-    parentWin?: unknown;
+    initialBounds?: { x?: number; y?: number; width?: number; height?: number } | null;
   }) => Record<string, unknown>;
   parseNativeWindowHandle: (buf: Buffer) => string | null;
-  buildWin32ToolWindowScript: (hwndDecimal: string | null) => string | null;
+  buildWin32ToolWindowScript: (
+    hwndDecimal: string | null,
+    options?: { alwaysOnTop?: boolean; ensureVisible?: boolean }
+  ) => string | null;
 };
 
 describe("electron desktop shortcuts and stealth toggle policy", () => {
@@ -225,25 +249,51 @@ describe("electron desktop shortcuts and stealth toggle policy", () => {
     });
   });
 
-  it("builds permanent taskbar-hidden BrowserWindow and Win32 hidden-owner options", () => {
-    const winOwner = shortcuts.buildStealthOwnerWindowOptions("win32");
-    expect(winOwner).toMatchObject({
-      show: false,
-      skipTaskbar: true,
-      focusable: false,
-      minimizable: false,
-      maximizable: false,
-      width: 0,
-      height: 0
+  it("plans initial visible show-inactive reveal without focus stealing or zero pre-show opacity", () => {
+    const plan = shortcuts.getInitialRevealPlan({
+      targetOpacity: 1,
+      userAlwaysOnTop: true,
+      userContentProtection: true
     });
-    expect(shortcuts.buildStealthOwnerWindowOptions("darwin")).toBeNull();
+    expect(plan).toEqual({
+      nextHidden: false,
+      mode: "show-inactive",
+      shouldFocus: false,
+      skipTaskbar: true,
+      ignoreMouseEvents: false,
+      preShowOpacity: 1,
+      opacity: 1,
+      alwaysOnTop: true,
+      alwaysOnTopLevel: "screen-saver",
+      contentProtection: true,
+      enforceTopmostAfterShow: true
+    });
 
-    const fakeParent = { id: "owner" };
+    const clampedPlan = shortcuts.getInitialRevealPlan({
+      targetOpacity: 0,
+      userAlwaysOnTop: false,
+      userContentProtection: false
+    });
+    expect(clampedPlan.mode).toBe("show-inactive");
+    expect(clampedPlan.shouldFocus).toBe(false);
+    expect(clampedPlan.skipTaskbar).toBe(true);
+    expect(clampedPlan.preShowOpacity).toBeGreaterThanOrEqual(0.35);
+    expect(clampedPlan.opacity).toBeGreaterThanOrEqual(0.35);
+    expect(clampedPlan.enforceTopmostAfterShow).toBe(false);
+  });
+
+  it("builds taskbar-hidden BrowserWindow options without an unshown parent window that blocks showInactive", () => {
+    const initialBounds = shortcuts.buildInitialStealthWindowBounds(
+      { x: 0, y: 0, width: 1440, height: 900 },
+      { width: 900, height: 550 }
+    );
+    expect(initialBounds).toEqual({ x: 270, y: 175, width: 900, height: 550 });
+
     const winOpts = shortcuts.buildStealthBrowserWindowOptions({
       platform: "win32",
       preloadPath: "preload.js",
       iconPath: "icon.png",
-      parentWin: fakeParent
+      initialBounds
     });
     expect(winOpts).toMatchObject({
       show: false,
@@ -252,21 +302,26 @@ describe("electron desktop shortcuts and stealth toggle policy", () => {
       maximizable: false,
       autoHideMenuBar: true,
       alwaysOnTop: true,
-      parent: fakeParent
+      backgroundColor: "#0b1120",
+      x: 270,
+      y: 175,
+      width: 900,
+      height: 550
     });
+    expect(winOpts.parent).toBeUndefined();
 
     const macOpts = shortcuts.buildStealthBrowserWindowOptions({
       platform: "darwin",
       preloadPath: "preload.js",
       iconPath: "icon.png",
-      parentWin: fakeParent
+      initialBounds
     });
     expect(macOpts.parent).toBeUndefined();
     expect(macOpts.skipTaskbar).toBe(true);
     expect(macOpts.show).toBe(false);
   });
 
-  it("parses Win32 native HWND buffers and builds safe WS_EX_TOOLWINDOW enforcement scripts", () => {
+  it("parses Win32 native HWND buffers and builds safe WS_EX_TOOLWINDOW + HWND_TOPMOST scripts", () => {
     const buf64 = Buffer.alloc(8);
     buf64.writeBigUInt64LE(0x1234abcd56n, 0);
     expect(shortcuts.parseNativeWindowHandle(buf64)).toBe(0x1234abcd56n.toString());
@@ -277,10 +332,23 @@ describe("electron desktop shortcuts and stealth toggle policy", () => {
 
     expect(shortcuts.parseNativeWindowHandle(Buffer.alloc(8))).toBeNull();
 
-    const script = shortcuts.buildWin32ToolWindowScript("4522282");
-    expect(script).toContain("WS_EX_TOOLWINDOW");
-    expect(script).toContain("WS_EX_APPWINDOW");
-    expect(script).toContain("ApplyToolWindow('4522282')");
+    const preShowScript = shortcuts.buildWin32ToolWindowScript("4522282", {
+      alwaysOnTop: true,
+      ensureVisible: false
+    });
+    expect(preShowScript).toContain("WS_EX_TOOLWINDOW");
+    expect(preShowScript).toContain("WS_EX_APPWINDOW");
+    expect(preShowScript).toContain("new IntPtr(-1)");
+    expect(preShowScript).not.toContain("0x0040");
+    expect(preShowScript).toContain("ApplyToolWindow('4522282')");
+
+    const visibleScript = shortcuts.buildWin32ToolWindowScript("4522282", {
+      alwaysOnTop: true,
+      ensureVisible: true
+    });
+    expect(visibleScript).toContain("new IntPtr(-1)");
+    expect(visibleScript).toContain("0x0040");
+
     expect(shortcuts.buildWin32ToolWindowScript("0")).toBeNull();
     expect(shortcuts.buildWin32ToolWindowScript("123; Start-Process calc")).toBeNull();
   });
