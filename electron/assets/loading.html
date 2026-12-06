@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Quick Round AI</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        background: radial-gradient(circle at 50% 0%, rgba(139, 92, 246, 0.16), #0b1120 65%);
+        color: #eef2fb;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+        user-select: none;
+      }
+      .card {
+        text-align: center;
+        padding: 28px 32px;
+        border-radius: 18px;
+        background: rgba(17, 24, 39, 0.8);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        box-shadow: 0 20px 48px rgba(0, 0, 0, 0.45);
+        max-width: 340px;
+        width: calc(100% - 32px);
+      }
+      .spinner {
+        width: 34px;
+        height: 34px;
+        margin: 0 auto 16px;
+        border-radius: 999px;
+        border: 3px solid rgba(167, 139, 250, 0.22);
+        border-top-color: #a78bfa;
+        animation: spin 0.85s linear infinite;
+      }
+      h1 {
+        margin: 0 0 6px;
+        font-size: 16px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+      p {
+        margin: 0;
+        font-size: 13px;
+        color: #94a3b8;
+        line-height: 1.45;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="spinner" aria-hidden="true"></div>
+      <h1>Quick Round AI</h1>
+      <p>Connecting securely to your workspace...</p>
+    </main>
+  </body>
+</html>

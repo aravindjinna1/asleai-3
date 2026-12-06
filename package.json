@@ -1,26 +1,143 @@
 {
-  "name": "ai-bridge-demo",
+  "name": "quick-round-ai-desktop",
+  "productName": "Quick Round AI",
   "version": "1.0.0",
-  "description": "AI Bridge Web Application",
+  "description": "Quick Round AI Desktop Companion with remote frontend sync and automatic GitHub Releases updates",
   "main": "electron/main.js",
   "scripts": {
     "start": "NODE_ENV=production node dist/server.js",
     "dev": "node scripts/dev-runner.js",
     "build": "tsc -p tsconfig.server.json && next build",
-    "lint": "next typegen && tsc --noEmit && tsc -p tsconfig.server.json --noEmit && node --check electron/main.js && node --check electron/preload.js",
+    "lint": "next typegen && tsc --noEmit && tsc -p tsconfig.server.json --noEmit && node --check electron/main.js && node --check electron/preload.js && node --check electron/desktop-config.js && node --check electron/remote-loader.js && node --check electron/updater-policy.js && node --check electron/updater.js",
     "test": "vitest run",
     "electron": "node scripts/dev-runner.js",
     "electron:dev": "node scripts/dev-runner.js",
-    "server": "tsx server.ts"
+    "server": "tsx server.ts",
+    "desktop:icons": "node scripts/generate-desktop-icons.js",
+    "desktop:configure": "node scripts/configure-desktop.js",
+    "dist:dir": "node scripts/configure-desktop.js && electron-builder --dir",
+    "dist:win": "node scripts/configure-desktop.js && electron-builder --win nsis --publish never",
+    "dist:win:publish": "node scripts/configure-desktop.js && electron-builder --win nsis --publish always"
   },
   "devDependencies": {
-    "electron": "^28.3.3"
+    "electron": "^28.3.3",
+    "electron-builder": "^26.18.0"
   },
   "keywords": [
-    "ai-bridge"
+    "quick-round-ai",
+    "ai-bridge",
+    "electron",
+    "desktop"
   ],
-  "author": "",
+  "author": {
+    "name": "Quick Round AI",
+    "email": "support@quickround.ai"
+  },
   "license": "ISC",
+  "build": {
+    "appId": "com.quickroundai.desktop",
+    "productName": "Quick Round AI",
+    "copyright": "Copyright © 2026 Quick Round AI",
+    "directories": {
+      "buildResources": "build",
+      "output": "dist-electron"
+    },
+    "asar": true,
+    "asarUnpack": [
+      "node_modules/tesseract.js/**",
+      "node_modules/tesseract.js-core/**"
+    ],
+    "files": [
+      "electron/**/*",
+      "public/window-icon.png",
+      "package.json",
+      "!app/**",
+      "!client/**",
+      "!server/**",
+      "!server.ts",
+      "!shared/**",
+      "!tests/**",
+      "!scripts/**",
+      "!asleai.com/**",
+      "!.next/**",
+      "!dist/**",
+      "!dist-electron/**",
+      "!build/**",
+      "!.github/**",
+      "!node_modules/**/*",
+      "node_modules/argparse/**/*",
+      "node_modules/bmp-js/**/*",
+      "node_modules/builder-util-runtime/**/*",
+      "node_modules/debug/**/*",
+      "node_modules/dotenv/**/*",
+      "node_modules/electron-updater/**/*",
+      "node_modules/fs-extra/**/*",
+      "node_modules/graceful-fs/**/*",
+      "node_modules/idb-keyval/**/*",
+      "node_modules/is-url/**/*",
+      "node_modules/js-yaml/**/*",
+      "node_modules/jsonfile/**/*",
+      "node_modules/lazy-val/**/*",
+      "node_modules/lodash.escaperegexp/**/*",
+      "node_modules/lodash.isequal/**/*",
+      "node_modules/ms/**/*",
+      "node_modules/node-fetch/**/*",
+      "node_modules/opencollective-postinstall/**/*",
+      "node_modules/pngjs/**/*",
+      "node_modules/punycode/**/*",
+      "node_modules/regenerator-runtime/**/*",
+      "node_modules/sax/**/*",
+      "node_modules/semver/**/*",
+      "node_modules/tesseract.js/**/*",
+      "node_modules/tesseract.js-core/**/*",
+      "node_modules/tiny-typed-emitter/**/*",
+      "node_modules/tr46/**/*",
+      "node_modules/universalify/**/*",
+      "node_modules/wasm-feature-detect/**/*",
+      "node_modules/webidl-conversions/**/*",
+      "node_modules/whatwg-url/**/*",
+      "node_modules/zlibjs/**/*"
+    ],
+    "extraMetadata": {
+      "main": "electron/main.js"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "QuickRoundAI-Setup-${version}.${ext}",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Quick Round AI",
+      "uninstallDisplayName": "Quick Round AI",
+      "deleteAppDataOnUninstall": false,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "quick-round-ai",
+        "repo": "quick-round-ai",
+        "releaseType": "release",
+        "vPrefixedTagName": true
+      }
+    ]
+  },
   "dependencies": {
     "@google/genai": "^3.3.0",
     "@hookform/resolvers": "^7.0.6",
@@ -46,6 +163,7 @@
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",
+    "electron-updater": "^6.8.11",
     "eslint": "^10.15.0",
     "eslint-config-next": "^16.4.6",
     "express": "^4.19.2",

@@ -14,13 +14,16 @@ if (typeof electron === "string") {
   return;
 }
 
-const { app, BrowserWindow, Menu, ipcMain, desktopCapturer, screen, session, globalShortcut } = electron;
+const { app, BrowserWindow, Menu, ipcMain, desktopCapturer, screen, session, globalShortcut, shell } = electron;
 const http = require("http");
+const https = require("https");
 const { spawn } = require("child_process");
 const path = require("path");
 const fs = require("fs");
 const ROOT_DIR = path.resolve(__dirname, "..");
-require("dotenv").config({ path: path.join(ROOT_DIR, ".env") });
+try {
+  require("dotenv").config({ path: path.join(ROOT_DIR, ".env") });
+} catch {}
 const { extractTextFromImageBuffer, terminateOcrWorker } = require("./ocr-service");
 const {
   DEFAULT_WORKSPACE_OPACITY,
@@ -44,13 +47,37 @@ const {
   parseNativeWindowHandle,
   buildWin32ToolWindowScript
 } = require("./electron-shortcuts");
+const {
+  resolveDesktopRuntimeConfig,
+  isTrustedAppUrl,
+  isTrustedAuthOrPaymentPopupUrl,
+  buildDesktopContentSecurityPolicy
+} = require("./desktop-config");
+const {
+  DEFAULT_ACTIVITY_STATE,
+  normalizeActivityState,
+  isSafeToRefreshFrontend,
+  extractFrontendFingerprint,
+  shouldTriggerFrontendRefresh,
+  isHttpServerFailureStatus
+} = require("./remote-loader");
+const {
+  initializeDesktopUpdater,
+  getUpdaterState,
+  disposeDesktopUpdater
+} = require("./updater");
 
-const configuredPort = Number(process.env.APP_PORT || (process.env.PORT !== "8080" ? process.env.PORT : 3000));
-const serverPort = Number.isInteger(configuredPort) && configuredPort > 0 ? configuredPort : 3000;
+const runtimeConfig = resolveDesktopRuntimeConfig({
+  isPackaged: Boolean(app?.isPackaged),
+  env: process.env
+});
+const serverPort = runtimeConfig.serverPort;
 // Keep Electron on the same origin used by browser development. Local storage
 // and auth cookies are origin-scoped, so localhost and 127.0.0.1 are separate sessions.
-const serverUrl = `http://localhost:${serverPort}`;
+const serverUrl = runtimeConfig.localDevOrigin;
 const serverHealthUrl = `http://127.0.0.1:${serverPort}/api/health`;
+const LOADING_HTML_PATH = path.join(__dirname, "assets", "loading.html");
+const OFFLINE_HTML_PATH = path.join(__dirname, "assets", "offline.html");
 
 let serverProcess = null;
 let mainWin = null;
@@ -65,6 +92,16 @@ let normalBounds = { width: 900, height: 550 };
 let lastShortcutDispatch = { action: "", at: 0 };
 let win32ToolWindowPromise = null;
 let queuedWin32ToolWindowOptions = null;
+let activityState = { ...DEFAULT_ACTIVITY_STATE };
+let baselineFrontendFingerprint = null;
+let pendingFrontendReload = false;
+let pendingFrontendFingerprint = null;
+let lastFrontendCheckAt = 0;
+let frontendCheckInFlight = false;
+let frontendCheckTimer = null;
+let offlineReconnectTimer = null;
+let isShowingOfflineScreen = false;
+let lastRemoteHttpStatus = 200;
 
 function hideAppFromMacDock() {
   if (process.platform !== "darwin") return;
@@ -648,6 +685,261 @@ function configureApplicationMenu() {
   Menu.setApplicationMenu(null);
 }
 
+function fetchRemoteUrlJsonOrHeaders(targetUrl, timeoutMs = 6000) {
+  return new Promise((resolve) => {
+    try {
+      const parsed = new URL(targetUrl);
+      const client = parsed.protocol === "https:" ? https : http;
+      const req = client.get(
+        parsed,
+        {
+          headers: {
+            "Cache-Control": "no-store",
+            Accept: "application/json,text/html"
+          }
+        },
+        (res) => {
+          const statusCode = Number(res.statusCode || 0);
+          let body = "";
+          res.setEncoding("utf8");
+          res.on("data", (chunk) => {
+            if (body.length < 32768) body += chunk;
+          });
+          res.on("end", () => {
+            let json = null;
+            try {
+              if (body && body.trim().startsWith("{")) {
+                json = JSON.parse(body);
+              }
+            } catch {}
+            resolve({
+              ok: statusCode >= 200 && statusCode < 400,
+              statusCode,
+              headers: res.headers || {},
+              json
+            });
+          });
+        }
+      );
+      req.setTimeout(timeoutMs, () => {
+        req.destroy();
+        resolve({ ok: false, statusCode: 0, headers: {}, json: null });
+      });
+      req.on("error", () => resolve({ ok: false, statusCode: 0, headers: {}, json: null }));
+    } catch {
+      resolve({ ok: false, statusCode: 0, headers: {}, json: null });
+    }
+  });
+}
+
+async function fetchCurrentFrontendFingerprint() {
+  if (!runtimeConfig.useRemoteFrontend || !runtimeConfig.remoteOrigin) return null;
+  const versionUrl = `${runtimeConfig.remoteOrigin}/api/frontend-version`;
+  const apiRes = await fetchRemoteUrlJsonOrHeaders(versionUrl, 6000);
+  if (apiRes.ok && apiRes.json) {
+    const fp = extractFrontendFingerprint(apiRes.json);
+    if (fp) return fp;
+  }
+  const rootRes = await fetchRemoteUrlJsonOrHeaders(runtimeConfig.remoteFrontendUrl, 6000);
+  if (rootRes.ok) {
+    const headerFp =
+      rootRes.headers["etag"] ||
+      rootRes.headers["x-vercel-id"] ||
+      rootRes.headers["last-modified"] ||
+      "";
+    return extractFrontendFingerprint(String(headerFp));
+  }
+  return null;
+}
+
+function stopOfflineReconnectLoop() {
+  if (offlineReconnectTimer) {
+    clearInterval(offlineReconnectTimer);
+    offlineReconnectTimer = null;
+  }
+}
+
+function startOfflineReconnectLoop(win) {
+  if (offlineReconnectTimer || !runtimeConfig.useRemoteFrontend) return;
+  offlineReconnectTimer = setInterval(async () => {
+    if (!win || win.isDestroyed() || !isShowingOfflineScreen) {
+      stopOfflineReconnectLoop();
+      return;
+    }
+    const probe = await fetchRemoteUrlJsonOrHeaders(runtimeConfig.remoteFrontendUrl, 5000);
+    if (probe.ok) {
+      stopOfflineReconnectLoop();
+      await loadConfiguredTargetUrl(win);
+    }
+  }, 15000);
+  offlineReconnectTimer.unref?.();
+}
+
+async function showOfflineFallbackScreen(win, reasonText) {
+  if (!win || win.isDestroyed()) return;
+  isShowingOfflineScreen = true;
+  try {
+    await win.loadFile(OFFLINE_HTML_PATH, {
+      query: { reason: String(reasonText || "Remote workspace is unreachable.") }
+    });
+  } catch (err) {
+    console.error("Could not load offline fallback screen:", err?.message || err);
+  }
+  startOfflineReconnectLoop(win);
+}
+
+async function loadConfiguredTargetUrl(win) {
+  if (!win || win.isDestroyed()) return;
+  if (!runtimeConfig.useRemoteFrontend) {
+    isShowingOfflineScreen = false;
+    await win.loadURL(serverUrl);
+    return;
+  }
+  if (!runtimeConfig.remoteFrontendUrl) {
+    await showOfflineFallbackScreen(
+      win,
+      "Production frontend URL is not configured or is not HTTPS."
+    );
+    return;
+  }
+
+  isShowingOfflineScreen = false;
+  lastRemoteHttpStatus = 200;
+  try {
+    await win.loadFile(LOADING_HTML_PATH);
+  } catch {}
+
+  try {
+    await win.loadURL(runtimeConfig.remoteFrontendUrl);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (!message.includes("ERR_ABORTED")) {
+      await showOfflineFallbackScreen(win, message);
+    }
+  }
+}
+
+function tryApplyPendingFrontendReload(win) {
+  if (!win || win.isDestroyed() || !pendingFrontendReload || !runtimeConfig.useRemoteFrontend) {
+    return false;
+  }
+  const currentUrl = win.webContents?.getURL?.() || "";
+  if (!isSafeToRefreshFrontend(activityState, currentUrl)) {
+    return false;
+  }
+  pendingFrontendReload = false;
+  if (pendingFrontendFingerprint) {
+    baselineFrontendFingerprint = pendingFrontendFingerprint;
+    pendingFrontendFingerprint = null;
+  }
+  console.log("Applying safe background frontend update refresh (session idle).");
+  try {
+    win.webContents.reloadIgnoringCache();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function checkRemoteFrontendUpdate(reason = "periodic") {
+  if (
+    !runtimeConfig.useRemoteFrontend ||
+    !mainWin ||
+    mainWin.isDestroyed() ||
+    isShowingOfflineScreen ||
+    frontendCheckInFlight
+  ) {
+    return;
+  }
+  const now = Date.now();
+  if (reason === "focus" && now - lastFrontendCheckAt < 60 * 1000) {
+    return;
+  }
+  frontendCheckInFlight = true;
+  lastFrontendCheckAt = now;
+  try {
+    const latestFingerprint = await fetchCurrentFrontendFingerprint();
+    if (!latestFingerprint) return;
+    if (!baselineFrontendFingerprint) {
+      baselineFrontendFingerprint = latestFingerprint;
+      return;
+    }
+    const currentUrl = mainWin.webContents?.getURL?.() || "";
+    const decision = shouldTriggerFrontendRefresh({
+      baselineFingerprint,
+      latestFingerprint,
+      activityState,
+      currentUrl
+    });
+    if (!decision.updateDetected) return;
+
+    if (decision.shouldReloadNow) {
+      console.log(`New remote frontend deployment detected (${reason}); refreshing cleanly.`);
+      baselineFrontendFingerprint = latestFingerprint;
+      pendingFrontendReload = false;
+      pendingFrontendFingerprint = null;
+      mainWin.webContents.reloadIgnoringCache();
+    } else {
+      pendingFrontendReload = true;
+      pendingFrontendFingerprint = latestFingerprint;
+      console.log(
+        `New remote frontend deployment detected (${reason}); deferring refresh until active session is idle.`
+      );
+      try {
+        mainWin.webContents.send("ai-bridge:frontend-update", {
+          available: true,
+          deferred: true,
+          fingerprint: latestFingerprint
+        });
+      } catch {}
+    }
+  } finally {
+    frontendCheckInFlight = false;
+  }
+}
+
+function startRemoteFrontendMonitor(win) {
+  if (!runtimeConfig.useRemoteFrontend || frontendCheckTimer) return;
+  frontendCheckTimer = setInterval(() => {
+    void checkRemoteFrontendUpdate("periodic");
+  }, runtimeConfig.frontendCheckIntervalMs);
+  frontendCheckTimer.unref?.();
+
+  win.on("focus", () => {
+    void checkRemoteFrontendUpdate("focus");
+  });
+}
+
+function disposeRemoteFrontendMonitor() {
+  if (frontendCheckTimer) {
+    clearInterval(frontendCheckTimer);
+    frontendCheckTimer = null;
+  }
+  stopOfflineReconnectLoop();
+}
+
+function configureDesktopNetworkSecurity() {
+  if (!session?.defaultSession?.webRequest) return;
+  const cspHeaderValue = buildDesktopContentSecurityPolicy(runtimeConfig);
+
+  session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+    if (details.resourceType === "mainFrame" && details.url.startsWith("http")) {
+      lastRemoteHttpStatus = Number(details.statusCode || 200);
+    }
+    const headers = { ...(details.responseHeaders || {}) };
+    if (
+      runtimeConfig.useRemoteFrontend &&
+      (details.resourceType === "mainFrame" || details.resourceType === "subFrame") &&
+      isTrustedAppUrl(details.url, runtimeConfig)
+    ) {
+      delete headers["content-security-policy"];
+      delete headers["Content-Security-Policy"];
+      headers["Content-Security-Policy"] = [cspHeaderValue];
+    }
+    callback({ responseHeaders: headers });
+  });
+}
+
 function createWindow() {
   hideAppFromMacDock();
   const initialWorkArea = getActiveDisplayWorkArea(null);
@@ -696,8 +988,55 @@ function createWindow() {
     win.on(evt, reassertStealthWindow);
   }
   win.on("closed", () => {
+    disposeRemoteFrontendMonitor();
     mainWin = null;
     isSquareWorkspaceMode = false;
+  });
+
+  // Restrict external popups and untrusted navigations strictly to allowed origins.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (isTrustedAppUrl(url, runtimeConfig)) {
+      void win.loadURL(url);
+      return { action: "deny" };
+    }
+    if (isTrustedAuthOrPaymentPopupUrl(url)) {
+      return {
+        action: "allow",
+        overrideBrowserWindowOptions: {
+          parent: win,
+          width: 520,
+          height: 680,
+          autoHideMenuBar: true,
+          webPreferences: {
+            contextIsolation: true,
+            nodeIntegration: false,
+            sandbox: true,
+            webSecurity: true
+          }
+        }
+      };
+    }
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol === "https:" || parsed.protocol === "mailto:") {
+        void shell.openExternal(url);
+      }
+    } catch {}
+    return { action: "deny" };
+  });
+
+  win.webContents.on("will-navigate", (event, targetUrl) => {
+    if (!isTrustedAppUrl(targetUrl, runtimeConfig)) {
+      console.warn(`Blocked untrusted navigation attempt to: ${targetUrl}`);
+      event.preventDefault();
+    }
+  });
+
+  win.webContents.on("will-redirect", (event, targetUrl) => {
+    if (!isTrustedAppUrl(targetUrl, runtimeConfig)) {
+      console.warn(`Blocked untrusted redirect attempt to: ${targetUrl}`);
+      event.preventDefault();
+    }
   });
 
   // Keep all desktop shortcuts responsive while the overlay is focused even when Windows
@@ -752,11 +1091,35 @@ function createWindow() {
     if (!stealthHidden && (!initialWindowShown || !win.isVisible())) {
       void revealInitialWindow();
     }
+    if (
+      runtimeConfig.useRemoteFrontend &&
+      loadedUrl.startsWith("http") &&
+      isHttpServerFailureStatus(lastRemoteHttpStatus)
+    ) {
+      void showOfflineFallbackScreen(
+        win,
+        `Remote service responded with HTTP ${lastRemoteHttpStatus}.`
+      );
+      return;
+    }
+    if (runtimeConfig.useRemoteFrontend && loadedUrl.startsWith("http")) {
+      isShowingOfflineScreen = false;
+      stopOfflineReconnectLoop();
+      if (!baselineFrontendFingerprint) {
+        void fetchCurrentFrontendFingerprint().then((fp) => {
+          if (fp) baselineFrontendFingerprint = fp;
+        });
+      }
+    }
     console.log(`Desktop UI loaded from ${loadedUrl}`);
   });
-  win.webContents.on("did-fail-load", (_event, code, description, url) => {
+  win.webContents.on("did-fail-load", (_event, code, description, url, isMainFrame) => {
+    if (!isMainFrame || code === -3) return;
     console.error(`Desktop UI failed to load ${url}: ${description} (${code})`);
     void revealInitialWindow();
+    if (runtimeConfig.useRemoteFrontend && !String(url || "").startsWith("file://")) {
+      void showOfflineFallbackScreen(win, `${description || "Network connection failed"} (${code})`);
+    }
   });
 
   win.once("ready-to-show", () => {
@@ -771,7 +1134,8 @@ function createWindow() {
   // Enforce Win32 WS_EX_TOOLWINDOW immediately while still unshown
   void enforceWin32ToolWindowStyle(win, { alwaysOnTop: userAlwaysOnTop, ensureVisible: false });
 
-  win.loadURL(serverUrl);
+  startRemoteFrontendMonitor(win);
+  void loadConfiguredTargetUrl(win);
 }
 
 function dispatchDesktopShortcut(action) {
@@ -872,63 +1236,116 @@ ipcMain.handle("ai-bridge:get-listen-capabilities", () => ({
   platform: process.platform
 }));
 
-app.whenReady().then(async () => {
-  hideAppFromMacDock();
-  configureApplicationMenu();
-  // Automatically grant media and display-capture permissions in the Desktop App (no prompt blocking)
-  if (session?.defaultSession?.setPermissionCheckHandler) {
-    session.defaultSession.setPermissionCheckHandler((_webContents, permission) => {
-      if (
-        permission === "media" ||
-        permission === "display-capture" ||
-        permission === "audioCapture" ||
-        permission === "speaker-selection"
-      ) {
+ipcMain.handle("ai-bridge:get-app-info", () => ({
+  ok: true,
+  name: runtimeConfig.appName,
+  version: app.getVersion(),
+  isPackaged: app.isPackaged,
+  remoteMode: runtimeConfig.useRemoteFrontend,
+  platform: process.platform,
+  updater: getUpdaterState()
+}));
+
+ipcMain.handle("ai-bridge:retry-remote-load", async (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender) || mainWin;
+  if (!win || win.isDestroyed() || (mainWin && win !== mainWin)) {
+    return { ok: false };
+  }
+  await loadConfiguredTargetUrl(win);
+  return { ok: true };
+});
+
+ipcMain.handle("ai-bridge:set-activity-state", (event, nextState) => {
+  const win = BrowserWindow.fromWebContents(event.sender) || mainWin;
+  activityState = normalizeActivityState(nextState);
+  if (win && !win.isDestroyed()) {
+    tryApplyPendingFrontendReload(win);
+  }
+  return { ok: true, busy: !isSafeToRefreshFrontend(activityState) };
+});
+
+const singleInstanceLock = app.requestSingleInstanceLock();
+if (!singleInstanceLock) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    if (mainWin && !mainWin.isDestroyed()) {
+      stealthHidden = false;
+      showStealthWindowInactive(mainWin, { clampBoundsToWorkArea: true });
+    }
+  });
+
+  app.whenReady().then(async () => {
+    hideAppFromMacDock();
+    configureApplicationMenu();
+    configureDesktopNetworkSecurity();
+    // Automatically grant media and display-capture permissions in the Desktop App (no prompt blocking)
+    if (session?.defaultSession?.setPermissionCheckHandler) {
+      session.defaultSession.setPermissionCheckHandler((_webContents, permission) => {
+        if (
+          permission === "media" ||
+          permission === "display-capture" ||
+          permission === "audioCapture" ||
+          permission === "speaker-selection"
+        ) {
+          return true;
+        }
         return true;
-      }
-      return true;
-    });
-  }
+      });
+    }
 
-  if (session?.defaultSession?.setPermissionRequestHandler) {
-    session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
-      callback(true);
-    });
-  }
+    if (session?.defaultSession?.setPermissionRequestHandler) {
+      session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
+        callback(true);
+      });
+    }
 
-  // Automatically allow getDisplayMedia with pure OS system loopback audio
-  // (captures Google Meet/Zoom/Teams/opponent audio even when using earphones or Bluetooth earbuds, with zero outside room noise)
-  if (session?.defaultSession?.setDisplayMediaRequestHandler) {
-    session.defaultSession.setDisplayMediaRequestHandler(async (_request, callback) => {
-      try {
-        const sources = await desktopCapturer.getSources({
-          types: ["screen"],
-          thumbnailSize: { width: 1, height: 1 },
-          fetchWindowIcons: false
-        });
-        if (sources.length > 0) {
-          callback({ video: sources[0], audio: "loopback" });
-        } else {
+    // Automatically allow getDisplayMedia with pure OS system loopback audio
+    // (captures Google Meet/Zoom/Teams/opponent audio even when using earphones or Bluetooth earbuds, with zero outside room noise)
+    if (session?.defaultSession?.setDisplayMediaRequestHandler) {
+      session.defaultSession.setDisplayMediaRequestHandler(async (_request, callback) => {
+        try {
+          const sources = await desktopCapturer.getSources({
+            types: ["screen"],
+            thumbnailSize: { width: 1, height: 1 },
+            fetchWindowIcons: false
+          });
+          if (sources.length > 0) {
+            callback({ video: sources[0], audio: "loopback" });
+          } else {
+            callback({});
+          }
+        } catch {
           callback({});
         }
-      } catch {
-        callback({});
+      });
+    }
+    try {
+      if (!runtimeConfig.useRemoteFrontend) {
+        await ensureServerRunning();
+      }
+      createWindow();
+    } catch (err) {
+      electron.dialog.showErrorBox(
+        "Quick Round AI could not start",
+        `${err?.message || "The local backend failed to start."}\n\nCheck the terminal output and your project dependencies, then try again.`
+      );
+      app.quit();
+      return;
+    }
+    registerDesktopShortcuts();
+    initializeDesktopUpdater({
+      runtimeConfig,
+      onStatusChange: (status) => {
+        if (mainWin && !mainWin.isDestroyed() && !isShowingOfflineScreen) {
+          try {
+            mainWin.webContents.send("ai-bridge:update-status", status);
+          } catch {}
+        }
       }
     });
-  }
-  try {
-    await ensureServerRunning();
-    createWindow();
-  } catch (err) {
-    electron.dialog.showErrorBox(
-      "AI Bridge could not start",
-      `${err?.message || "The local backend failed to start."}\n\nCheck the terminal output and your project dependencies, then try again.`
-    );
-    app.quit();
-    return;
-  }
-  registerDesktopShortcuts();
-});
+  });
+}
 
 app.on("browser-window-created", (_event, win) => {
   hideAppFromMacDock();
@@ -945,6 +1362,8 @@ app.on("window-all-closed", () => {
 
 app.on("will-quit", async () => {
   globalShortcut.unregisterAll();
+  disposeDesktopUpdater();
+  disposeRemoteFrontendMonitor();
   await terminateOcrWorker();
   if (serverProcess) {
     serverProcess.kill();

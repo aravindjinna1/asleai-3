@@ -202,11 +202,44 @@ export type ListenWsServerMessage =
   | { type: "pong"; ts?: number }
   | { type: "error"; error: string };
 
+export interface DesktopActivityState {
+  streaming: boolean;
+  listening: boolean;
+  readingScreen: boolean;
+  busyAiOpsCount: number;
+  interviewActive: boolean;
+  hasDraft: boolean;
+  modalOpen: boolean;
+  route: string;
+}
+
+export interface DesktopUpdaterStatus {
+  currentVersion: string;
+  phase: "idle" | "checking" | "available" | "downloading" | "downloaded" | "installing" | "error";
+  availableVersion: string | null;
+  downloadedVersion: string | null;
+  downloadPercent: number;
+  lastCheckedAt: number | null;
+  lastError: string | null;
+  installOnQuitArmed: boolean;
+}
+
 export interface DesktopBridgeApi {
   isElectron: boolean;
   readScreen?: () => Promise<{ ok: boolean; text?: string; error?: string; confidence?: number | null; lineCount?: number; charCount?: number }>;
   captureScreenImage?: () => Promise<{ ok: boolean; imageDataUrl?: string; error?: string }>;
   getListenCapabilities?: () => Promise<{ ok: boolean; isElectron: boolean; autoAllowSystemAudio: boolean; platform: string }>;
+  getAppInfo?: () => Promise<{
+    ok: boolean;
+    name: string;
+    version: string;
+    isPackaged: boolean;
+    remoteMode: boolean;
+    platform: string;
+    updater?: DesktopUpdaterStatus;
+  }>;
+  retryRemoteLoad?: () => Promise<{ ok: boolean }>;
+  setActivityState?: (state: DesktopActivityState) => Promise<{ ok: boolean; busy: boolean }>;
   setOpacity?: (val: number) => Promise<{ ok: boolean; opacity: number; applied?: boolean }>;
   setWorkspaceActive?: (
     active: boolean,
@@ -216,6 +249,10 @@ export interface DesktopBridgeApi {
   setContentProtection?: (flag: boolean) => Promise<{ ok: boolean; contentProtection: boolean }>;
   setCompactMode?: (flag: boolean) => Promise<{ ok: boolean; compact: boolean }>;
   onShortcut?: (callback: (action: string, value?: number) => void) => () => void;
+  onUpdateStatus?: (callback: (status: DesktopUpdaterStatus) => void) => () => void;
+  onFrontendUpdate?: (
+    callback: (payload: { available: boolean; deferred: boolean; fingerprint?: string }) => void
+  ) => () => void;
 }
 
 declare global {

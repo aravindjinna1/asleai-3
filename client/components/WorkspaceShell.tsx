@@ -612,6 +612,52 @@ export function WorkspaceShell() {
     };
   }, [isAuthenticated, isWorkspacePage]);
 
+  // Keep Electron informed when an interview, AI stream, audio capture, or draft is active
+  // so background remote-frontend updates never interrupt live work.
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.aiBridgeDesktop?.setActivityState) return;
+    void window.aiBridgeDesktop.setActivityState({
+      streaming: isStreaming,
+      listening: isListening,
+      readingScreen: isReadingScreen,
+      busyAiOpsCount,
+      interviewActive: Boolean(timerSessionStarted && !workspaceLocked),
+      hasDraft: Boolean(prompt.trim() || attachments.length > 0),
+      modalOpen: Boolean(settingsModalOpen || cropModalImage || timerModalReason),
+      route: pathname || "/workspace"
+    });
+  }, [
+    attachments.length,
+    busyAiOpsCount,
+    cropModalImage,
+    isListening,
+    isReadingScreen,
+    isStreaming,
+    pathname,
+    prompt,
+    settingsModalOpen,
+    timerModalReason,
+    timerSessionStarted,
+    workspaceLocked
+  ]);
+
+  useEffect(() => {
+    return () => {
+      if (typeof window !== "undefined") {
+        void window.aiBridgeDesktop?.setActivityState?.({
+          streaming: false,
+          listening: false,
+          readingScreen: false,
+          busyAiOpsCount: 0,
+          interviewActive: false,
+          hasDraft: false,
+          modalOpen: false,
+          route: "/"
+        });
+      }
+    };
+  }, []);
+
   const handleOpacityChange = useCallback((val: number) => {
     const next = clampWorkspaceOpacity(val);
     setOpacity(next);

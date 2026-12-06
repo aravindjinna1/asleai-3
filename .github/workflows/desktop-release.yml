@@ -1,0 +1,60 @@
+name: Desktop Release (Windows Installer)
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+-*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-publish-windows:
+    name: Build & Publish Windows NSIS Installer
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install project dependencies
+        shell: bash
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install --no-audit --no-fund
+          fi
+
+      - name: Configure desktop release metadata
+        shell: bash
+        env:
+          DESKTOP_REMOTE_URL: ${{ vars.DESKTOP_REMOTE_URL }}
+          DESKTOP_ALLOWED_ORIGINS: ${{ vars.DESKTOP_ALLOWED_ORIGINS }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+        run: |
+          npm run desktop:icons
+          npm run desktop:configure
+
+      - name: Run typechecks, lint, and unit tests
+        shell: bash
+        run: |
+          npm run lint
+          npx vitest run tests/electron-shortcuts.test.ts tests/desktop-distribution.test.ts tests/workspace-opacity.test.ts
+
+      - name: Build production frontend & server bundle
+        shell: bash
+        run: npm run build
+
+      - name: Package Windows NSIS installer & publish to GitHub Releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npx electron-builder --win nsis --publish always
