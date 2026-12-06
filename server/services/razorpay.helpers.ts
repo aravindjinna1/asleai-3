@@ -100,3 +100,75 @@ export function classifyRazorpayApiError(err: unknown): {
     message: errorDesc || "Unable to create Razorpay order right now. Please try again."
   };
 }
+
+export function maskRazorpayKeyId(keyId?: string | null): string {
+  const clean = String(keyId || "").trim();
+  if (!clean) return "(empty)";
+  if (clean.length <= 12) return `${clean.slice(0, 4)}***`;
+  return `${clean.slice(0, 10)}...${clean.slice(-4)}`;
+}
+
+function cleanEnvValue(raw: unknown): string {
+  const trimmed = typeof raw === "string" ? raw.trim() : "";
+  if (
+    trimmed.length >= 2 &&
+    ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+      (trimmed.startsWith("'") && trimmed.endsWith("'")))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+export interface ResolvedRazorpayCredentials {
+  keyId: string;
+  keySecret: string;
+  source: "file" | "process_env" | "mixed" | "none";
+}
+
+export function resolveRazorpayCredentialsFromSources(input: {
+  nodeEnv?: string;
+  fileEnv?: Record<string, string | undefined>;
+  processEnv?: Record<string, string | undefined>;
+}): ResolvedRazorpayCredentials {
+  const fileEnv = input.fileEnv || {};
+  const processEnv = input.processEnv || {};
+  const isProd = String(input.nodeEnv || "").trim() === "production";
+
+  const fileKeyId =
+    cleanEnvValue(fileEnv.RAZORPAY_KEY_ID) || cleanEnvValue(fileEnv.NEXT_PUBLIC_RAZORPAY_KEY_ID);
+  const fileKeySecret = cleanEnvValue(fileEnv.RAZORPAY_KEY_SECRET);
+
+  const procKeyId =
+    cleanEnvValue(processEnv.RAZORPAY_KEY_ID) || cleanEnvValue(processEnv.NEXT_PUBLIC_RAZORPAY_KEY_ID);
+  const procKeySecret = cleanEnvValue(processEnv.RAZORPAY_KEY_SECRET);
+
+  const hasFilePair = Boolean(fileKeyId && fileKeySecret);
+  const hasProcPair = Boolean(procKeyId && procKeySecret);
+
+  if (isProd) {
+    if (hasProcPair) {
+      return { keyId: procKeyId, keySecret: procKeySecret, source: "process_env" };
+    }
+    if (hasFilePair) {
+      return { keyId: fileKeyId, keySecret: fileKeySecret, source: "file" };
+    }
+  } else {
+    if (hasFilePair) {
+      return { keyId: fileKeyId, keySecret: fileKeySecret, source: "file" };
+    }
+    if (hasProcPair) {
+      return { keyId: procKeyId, keySecret: procKeySecret, source: "process_env" };
+    }
+  }
+
+  const keyId = isProd ? procKeyId || fileKeyId : fileKeyId || procKeyId;
+  const keySecret = isProd ? procKeySecret || fileKeySecret : fileKeySecret || procKeySecret;
+
+  if (!keyId && !keySecret) {
+    return { keyId: "", keySecret: "", source: "none" };
+  }
+
+  return { keyId, keySecret, source: "mixed" };
+}
+

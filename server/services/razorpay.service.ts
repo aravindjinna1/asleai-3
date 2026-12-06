@@ -8,7 +8,7 @@ import {
   type BillingCycle
 } from "../../shared/pricing";
 import type { PaymentRecordItem, SubscriptionRecordItem } from "../../shared/admin";
-import { getRazorpayCredentials } from "../config/env";
+import { getRazorpayCredentials, getRazorpayCredentialsWithMeta } from "../config/env";
 import { getCollections } from "../db/client";
 import {
   docToPaymentItem,
@@ -28,9 +28,11 @@ import {
   NotFoundError,
   UnauthorizedError
 } from "../utils/errors";
+import { logger } from "../utils/logger";
 import {
   buildSafeReceipt,
   classifyRazorpayApiError,
+  maskRazorpayKeyId,
   validateOrderAmountPaise,
   verifyRazorpaySignature
 } from "./razorpay.helpers";
@@ -112,7 +114,7 @@ export async function createRazorpayOrderService(
   authUser?: AuthenticatedUser | null,
   customClient?: RazorpayClientLike
 ): Promise<CreateOrderResult> {
-  const creds = getRazorpayCredentials();
+  const creds = getRazorpayCredentialsWithMeta();
   if (!creds.keyId || !creds.keySecret) {
     throw new UnauthorizedError(
       "Razorpay API credentials are missing or not configured on the server.",
@@ -214,6 +216,20 @@ export async function createRazorpayOrderService(
     });
   } catch (err) {
     const classified = classifyRazorpayApiError(err);
+    const rawErr = err as {
+      statusCode?: number;
+      error?: { code?: string; description?: string };
+      message?: string;
+    };
+    logger.error("Razorpay order creation failed", {
+      code: classified.code,
+      statusCode: classified.statusCode,
+      upstreamStatus: rawErr?.statusCode,
+      upstreamCode: rawErr?.error?.code,
+      upstreamDescription: rawErr?.error?.description || rawErr?.message,
+      keyPrefix: maskRazorpayKeyId(creds.keyId),
+      keySource: creds.source
+    });
     throw new AppError(classified.message, classified.statusCode, classified.code);
   }
 

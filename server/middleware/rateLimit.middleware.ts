@@ -72,3 +72,16 @@ export const homeAssistantLimiter = rateLimit({
   }
 });
 
+export const reviewSubmitLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: isTest ? 2000 : 8,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: {
+    ok: false,
+    code: "REVIEW_RATE_LIMIT",
+    error: "Too many review submissions recently. Please wait a few minutes before submitting another."
+  }
+});
+
+

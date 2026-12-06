@@ -130,7 +130,7 @@ function drawSourceToScaledPng(
   source: CanvasImageSource,
   srcWidth: number,
   srcHeight: number,
-  maxDim = 1800
+  maxDim = 1440
 ): string {
   const safeW = Math.max(1, srcWidth);
   const safeH = Math.max(1, srcHeight);
@@ -172,7 +172,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
  */
 export async function captureDisplayFrameDataUrl(
   stream: MediaStream,
-  maxDim = 1800
+  maxDim = 1440
 ): Promise<string> {
   const videoTrack = stream.getVideoTracks?.()[0];
   const ImageCaptureCtor = (globalThis as unknown as {

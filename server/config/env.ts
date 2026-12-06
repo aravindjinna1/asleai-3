@@ -2,6 +2,10 @@ import fs from "fs";
 import path from "path";
 import dotenv from "dotenv";
 import "dotenv/config";
+import {
+  resolveRazorpayCredentialsFromSources,
+  type ResolvedRazorpayCredentials
+} from "../services/razorpay.helpers";
 
 export interface FirebaseClientConfig {
   apiKey: string;
@@ -43,34 +47,31 @@ export interface AppConfig {
 let cachedConfig: AppConfig | null = null;
 
 function readDotenvOverrides(): Record<string, string> {
-  try {
-    const envPath = path.join(process.cwd(), ".env");
-    if (!fs.existsSync(envPath)) return {};
-    return dotenv.parse(fs.readFileSync(envPath, "utf8"));
-  } catch {
-    return {};
+  const merged: Record<string, string> = {};
+  for (const filename of [".env", ".env.local"]) {
+    try {
+      const envPath = path.join(process.cwd(), filename);
+      if (fs.existsSync(envPath)) {
+        Object.assign(merged, dotenv.parse(fs.readFileSync(envPath, "utf8")));
+      }
+    } catch {
+      // Ignore unreadable env file
+    }
   }
+  return merged;
+}
+
+export function getRazorpayCredentialsWithMeta(): ResolvedRazorpayCredentials {
+  return resolveRazorpayCredentialsFromSources({
+    nodeEnv: process.env.NODE_ENV,
+    fileEnv: readDotenvOverrides(),
+    processEnv: process.env
+  });
 }
 
 export function getRazorpayCredentials(): RazorpayConfig {
-  const fileEnv = readDotenvOverrides();
-  const keyId = (
-    fileEnv.RAZORPAY_KEY_ID ||
-    fileEnv.NEXT_PUBLIC_RAZORPAY_KEY_ID ||
-    process.env.RAZORPAY_KEY_ID ||
-    process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID ||
-    ""
-  ).trim();
-  const keySecret = (
-    fileEnv.RAZORPAY_KEY_SECRET ||
-    process.env.RAZORPAY_KEY_SECRET ||
-    ""
-  ).trim();
-
-  return {
-    keyId,
-    keySecret
-  };
+  const { keyId, keySecret } = getRazorpayCredentialsWithMeta();
+  return { keyId, keySecret };
 }
 
 export function getConfig(): AppConfig {

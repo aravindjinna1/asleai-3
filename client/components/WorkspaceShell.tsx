@@ -1332,29 +1332,76 @@ export function WorkspaceShell() {
 
     if (added.length > 0) {
       setAttachments((prev) => [...prev, ...added].slice(0, 8));
+      for (const att of added) {
+        if (att.kind === "image" && att.imageDataUrl && att.id) {
+          void preExtractAttachmentOcr(att.id, att.imageDataUrl, false);
+        }
+      }
     }
   }
 
+  function preExtractAttachmentOcr(attId: string, dataUrl: string, updateBanner = true) {
+    void (async () => {
+      try {
+        const res = await authFetch("/api/ocr", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ imageDataUrl: dataUrl, silent: true })
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          text?: string;
+        };
+        if (!res.ok || !data.ok || !data.text) return;
+        const cleanText = data.text.trim();
+        if (!cleanText) return;
+
+        let stillAttached = false;
+        const nextList = attachmentsRef.current.map((item) => {
+          if (item.id === attId) {
+            stillAttached = true;
+            return { ...item, ocrText: cleanText };
+          }
+          return item;
+        });
+        if (stillAttached) {
+          attachmentsRef.current = nextList;
+          setAttachments(nextList);
+          if (updateBanner) {
+            setStatusBanner({
+              text: "Screenshot + extracted screen text ready to send.",
+              tone: "success"
+            });
+          }
+        }
+      } catch {
+        // Silent fallback: server will extract OCR on submit if needed
+      }
+    })();
+  }
+
   function attachCapturedImage(dataUrl: string, name = "screen-capture.png") {
-    setAttachments((prev) => {
-      const filtered = prev.filter((item) => item.source !== "screen");
-      const nextAtt: ChatAttachment = {
-        id: `screen-${Date.now()}`,
-        name,
-        mimeType: "image/png",
-        kind: "image",
-        imageDataUrl: dataUrl,
-        source: "screen"
-      };
-      return [...filtered, nextAtt].slice(0, 8);
-    });
+    const attId = `screen-${Date.now()}`;
+    const filtered = attachmentsRef.current.filter((item) => item.source !== "screen");
+    const nextAtt: ChatAttachment = {
+      id: attId,
+      name,
+      mimeType: "image/png",
+      kind: "image",
+      imageDataUrl: dataUrl,
+      source: "screen"
+    };
+    const nextList = [...filtered, nextAtt].slice(0, 8);
+    attachmentsRef.current = nextList;
+    setAttachments(nextList);
     if (!promptRef.current.trim()) {
       resetComposerText(DEFAULT_SCREENSHOT_PROMPT);
     }
     setStatusBanner({
-      text: "Screen captured and attached for AI analysis.",
-      tone: "success"
+      text: "Screen captured and attached — extracting screen text in background...",
+      tone: "info"
     });
+    preExtractAttachmentOcr(attId, dataUrl, true);
   }
 
   async function runOcrAndInsert(imageDataUrl: string) {
@@ -1363,8 +1410,25 @@ export function WorkspaceShell() {
       return;
     }
     activateTimerSession();
+    const attId = `screen-${Date.now()}`;
+    const filtered = attachmentsRef.current.filter((item) => item.source !== "screen");
+    const screenAtt: ChatAttachment = {
+      id: attId,
+      name: "screen-crop.png",
+      mimeType: "image/png",
+      kind: "image",
+      imageDataUrl,
+      source: "screen"
+    };
+    const withImage = [...filtered, screenAtt].slice(0, 8);
+    attachmentsRef.current = withImage;
+    setAttachments(withImage);
+    if (!promptRef.current.trim()) {
+      resetComposerText(DEFAULT_SCREENSHOT_PROMPT);
+    }
+
     setBusyAiOpsCount((n) => n + 1);
-    setStatusBanner({ text: "Running local OCR extraction...", tone: "info" });
+    setStatusBanner({ text: "Extracting screen text (image attached)...", tone: "info" });
     try {
       const res = await authFetch("/api/ocr", {
         method: "POST",
@@ -1382,13 +1446,24 @@ export function WorkspaceShell() {
           setTimerModalReason(res.status === 423 ? "paused" : "expired");
         }
         setStatusBanner({
-          text: data.error || "No readable text found in screenshot.",
+          text: data.error
+            ? `${data.error} Screenshot image remains attached.`
+            : "No readable text found — screenshot image remains attached.",
           tone: "warn"
         });
         return;
       }
-      resetComposerText(buildScreenContextForInput(data.text || "", promptRef.current));
-      setStatusBanner({ text: "OCR text inserted into prompt.", tone: "success" });
+      const cleanText = data.text.trim();
+      const updatedList = attachmentsRef.current.map((item) =>
+        item.id === attId ? { ...item, ocrText: cleanText } : item
+      );
+      attachmentsRef.current = updatedList;
+      setAttachments(updatedList);
+      resetComposerText(buildScreenContextForInput(cleanText, promptRef.current));
+      setStatusBanner({
+        text: "Screen image attached and OCR text inserted.",
+        tone: "success"
+      });
     } finally {
       setBusyAiOpsCount((n) => Math.max(0, n - 1));
     }
@@ -1475,7 +1550,7 @@ export function WorkspaceShell() {
       if (window.aiBridgeDesktop?.isElectron && window.aiBridgeDesktop.captureScreenImage) {
         const res = await window.aiBridgeDesktop.captureScreenImage();
         if (res?.ok && res.imageDataUrl) {
-          const scaled = await downscaleImageDataUrl(res.imageDataUrl, 1800);
+          const scaled = await downscaleImageDataUrl(res.imageDataUrl, 1440);
           presentCapturedScreen(scaled, submitAfterCapture);
           return;
         }
@@ -1484,7 +1559,7 @@ export function WorkspaceShell() {
       // 2. Cached browser DisplayMedia video track (zero extra prompt, zero tab redirect)
       const cached = listenRef.current?.getCachedDisplayStream();
       if (cached) {
-        const frameUrl = await captureDisplayFrameDataUrl(cached, 1800);
+        const frameUrl = await captureDisplayFrameDataUrl(cached, 1440);
         presentCapturedScreen(frameUrl, submitAfterCapture);
         return;
       }
@@ -1555,7 +1630,7 @@ export function WorkspaceShell() {
       }
 
       listenRef.current?.setCachedDisplayStream(stream);
-      const frameUrl = await captureDisplayFrameDataUrl(stream, 1800);
+      const frameUrl = await captureDisplayFrameDataUrl(stream, 1440);
       presentCapturedScreen(frameUrl, submitAfterCapture);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Screen capture cancelled.";

@@ -28,7 +28,7 @@ const SAMPLE_TESTIMONIALS: readonly TestimonialItem[] = [
     id: "backend",
     initials: "AR",
     name: "Sample Candidate A",
-    role: "Backend Engineer · Node.js & Distributed Systems",
+    role: "Backend Engineer · Distributed Systems",
     context: "Scenario: Live System Design & API Scaling Loop",
     quote:
       "Having my resume projects grounded automatically in System Design mode meant I didn't blank on follow-up trade-offs. Clicking Speakable Bullets kept my explanations crisp while keeping eye contact on camera.",
@@ -38,7 +38,7 @@ const SAMPLE_TESTIMONIALS: readonly TestimonialItem[] = [
     id: "fullstack",
     initials: "NP",
     name: "Sample Candidate B",
-    role: "Full-Stack Developer · React & TypeScript",
+    role: "Full-Stack Software Engineer",
     context: "Scenario: Coding Assessment & Technical Screening",
     quote:
       "Alt+R grabbed the LeetCode prompt silently without leaving the editor, and the Edge Cases follow-up reminded me to guard against integer overflow before hitting submit.",
@@ -85,7 +85,7 @@ const FAQ_ITEMS = [
   },
   {
     q: "Are my resume details, chats, and bookmarks private?",
-    a: "Yes. Passwords are hashed with Argon2id, sessions use rotating HTTP-only cookies, and your profile, resume highlights, job descriptions, chats, and revision bookmarks are stored per authenticated user account."
+    a: "Yes. Your account credentials are securely encrypted, sessions use protected HTTP-only cookies, and your profile, resume highlights, job descriptions, chats, and revision bookmarks remain private to your account."
   },
   {
     q: "Does Quick Round AI work with coding platforms like LeetCode or live video calls like Google Meet and Zoom?",
@@ -109,7 +109,7 @@ const INFO_DIALOG_CONTENT: Record<
     title: "About Quick Round AI",
     subtitle: "Focused real-time engineering for technical interview clarity.",
     points: [
-      "Quick Round AI combines low-latency AudioWorklet speaker transcription, stealth screen capture, and resume-grounded streaming LLM responses in one unified workspace.",
+      "Quick Round AI combines low-latency live speaker transcription, stealth screen capture, and resume-grounded answers in one unified workspace.",
       "Built for software engineers, coding candidates, and technical leads preparing across product and consulting hiring loops."
     ]
   },
@@ -126,8 +126,8 @@ const INFO_DIALOG_CONTENT: Record<
     title: "Privacy Policy Summary",
     subtitle: "How Quick Round AI handles account and session data.",
     points: [
-      "Account authentication uses Argon2id password hashing and HTTP-only refresh token cookies.",
-      "Profile details, resume text, chat transcripts, and saved bookmarks are stored strictly scoped to your authenticated user ID.",
+      "Account authentication uses encrypted credentials and protected HTTP-only session cookies.",
+      "Profile details, resume text, chat transcripts, and saved bookmarks stay scoped strictly to your private account.",
       "For deletion or data export requests, email support@quickround.ai from your registered address."
     ]
   },
@@ -194,7 +194,7 @@ export function TestimonialsAndFaq({ user }: TestimonialsAndFaqProps) {
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10">
             <div className="max-w-2xl">
               <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.16em] text-[#7c3aed] mb-2">
-                Candidate Workflow Scenarios · Sample Illustrative Feedback
+                Candidate Workflow Scenarios · Live Loop Examples
               </p>
               <h2 className="font-landing-display text-2xl sm:text-3xl lg:text-[2.35rem] font-semibold tracking-tight text-[#0f172a]">
                 How engineers use Quick Round AI across live loops.
@@ -246,7 +246,7 @@ export function TestimonialsAndFaq({ user }: TestimonialsAndFaqProps) {
                     </div>
                   </div>
                   <span className="text-[11px] font-mono text-[#94a3b8] hidden sm:inline">
-                    Illustrative Example
+                    Workflow Example
                   </span>
                 </div>
 
@@ -296,10 +296,6 @@ export function TestimonialsAndFaq({ user }: TestimonialsAndFaqProps) {
               })}
             </div>
           </div>
-
-          <p className="mt-5 text-[11px] text-[#64748b]">
-            Note: Representative placeholder scenarios shown above—structured to swap directly with verified customer testimonials as published.
-          </p>
         </div>
       </section>
 
@@ -417,7 +413,7 @@ export function TestimonialsAndFaq({ user }: TestimonialsAndFaqProps) {
                 Quick Round AI
               </div>
               <p className="text-xs text-[#475569] leading-relaxed max-w-xs">
-                Real-time interview assistant engineered with 16kHz AudioWorklet speaker capture, stealth screen analysis, and round-aware streaming LLM responses.
+                Real-time interview assistant for live speaker capture, stealth screen analysis, and round-aware interview responses.
               </p>
               <div className="pt-1 flex items-center gap-2 text-xs text-[#475569]">
                 <Mail className="w-3.5 h-3.5 text-[#7c3aed] shrink-0" />

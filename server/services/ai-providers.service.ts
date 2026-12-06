@@ -22,6 +22,7 @@ import {
   buildConversationContextBlock,
   buildResumeAndJdBlock,
   buildTeleprompterInstruction,
+  composeScreenImageAndOcrPrompt,
   getAnswerStylePreset,
   parseImageDataUrl,
   sanitizeAssistantIdentityText,
@@ -34,7 +35,7 @@ import type {
   InterviewProfile,
   ProviderId
 } from "../../shared/types";
-import { buildScreenContextPrompt, enrichScreenPrompt, extractTextFromImageBuffer } from "./ocr.service";
+import { enrichScreenPrompt, extractTextFromImageBuffer } from "./ocr.service";
 import { logger } from "../utils/logger";
 import {
   DEFAULT_BRIDGE_SESSION_KEY,
@@ -2204,11 +2205,13 @@ async function tryUploadAttachmentsInBrowser(
   providerKey: ProviderId,
   imageAttachments: NormalizedImageAttachment[] = []
 ): Promise<boolean> {
-  if (!imageAttachments.length || providerKey === "deepai" || providerKey === "duckai") {
+  if (!imageAttachments.length || providerKey === "duckai") {
     return false;
   }
   try {
-    const fileInputs = assistant.locator('input[type="file"]');
+    const fileInputSelector =
+      providerKey === "deepai" ? '#chatAttachmentInput, input[type="file"]' : 'input[type="file"]';
+    const fileInputs = assistant.locator(fileInputSelector);
     const count = await fileInputs.count().catch(() => 0);
     if (count === 0) return false;
     const targetInput = fileInputs.first();
@@ -2221,7 +2224,29 @@ async function tryUploadAttachmentsInBrowser(
     }));
 
     await targetInput.setInputFiles(filesPayload, { timeout: 3000 });
-    await assistant.waitForTimeout(850);
+
+    if (providerKey === "deepai") {
+      const previewLocator = assistant
+        .locator("#chatAttachmentsContainer img.preview-image, #chatAttachmentsContainer .upload-preview-container, .upload-preview-container")
+        .first();
+      const previewVisible = await previewLocator
+        .waitFor({ state: "visible", timeout: 2200 })
+        .then(() => true)
+        .catch(() => false);
+      if (!previewVisible) {
+        return false;
+      }
+    } else {
+      const genericPreview = assistant
+        .locator(
+          '[data-testid*="attachment" i], [class*="upload-preview" i], [class*="attachment" i] img, img[src^="blob:"], img[src^="data:"]'
+        )
+        .first();
+      await Promise.race([
+        genericPreview.waitFor({ state: "visible", timeout: 1600 }).catch(() => {}),
+        assistant.waitForTimeout(450)
+      ]);
+    }
 
     const authWallVisible = await assistant
       .locator("text=/Log in to upload|Sign in to upload|Sign up to upload|Upgrade to upload/i")
@@ -2251,7 +2276,7 @@ export async function executeBrowserBridgeTurn(
   questionText: string,
   res: Response,
   imageAttachments: NormalizedImageAttachment[] = [],
-  buildOcrQuestionFn: (() => Promise<string>) | null = null,
+  buildOcrQuestionFn: ((imageUploaded: boolean) => Promise<string>) | null = null,
   signal?: AbortSignal,
   requestedBrowser?: BrowserId,
   sessionKey: string = DEFAULT_BRIDGE_SESSION_KEY
@@ -2291,8 +2316,8 @@ export async function executeBrowserBridgeTurn(
   let effectiveQuestion = questionText;
   if (imageAttachments.length > 0) {
     const uploaded = await tryUploadAttachmentsInBrowser(assistant, providerKey, imageAttachments);
-    if (!uploaded && buildOcrQuestionFn) {
-      effectiveQuestion = await buildOcrQuestionFn();
+    if (buildOcrQuestionFn) {
+      effectiveQuestion = await buildOcrQuestionFn(uploaded);
     }
   }
 
@@ -2541,44 +2566,56 @@ export function buildFinalPrompt(
     .join("\n\n");
 }
 
-async function extractCombinedImageOcrText(
-  imageAttachments: NormalizedImageAttachment[] = []
+export async function extractCombinedImageOcrText(
+  imageAttachments: NormalizedImageAttachment[] = [],
+  options: { timeoutMs?: number } = {}
 ): Promise<string> {
   if (!imageAttachments.length) return "";
-  const sections: string[] = [];
-  for (let i = 0; i < imageAttachments.length; i++) {
-    const img = imageAttachments[i];
-    if (!img) continue;
+  const timeoutMs = Math.max(1500, options.timeoutMs ?? 10000);
+
+  const extractOne = async (img: NormalizedImageAttachment, idx: number): Promise<string> => {
+    if (!img) return "";
     if (!img.ocrText && img.base64) {
       try {
         const buf = Buffer.from(img.base64, "base64");
-        const ocrRes = await extractTextFromImageBuffer(buf);
+        const ocrRes = await Promise.race([
+          extractTextFromImageBuffer(buf),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), timeoutMs))
+        ]);
         if (ocrRes?.ok && ocrRes.text) {
           img.ocrText = ocrRes.text.trim().slice(0, 8000);
         }
       } catch {}
     }
-    if (img.ocrText) {
-      const label = imageAttachments.length > 1 ? `[Image ${i + 1}: ${img.name}]\n` : "";
-      sections.push(`${label}${img.ocrText}`);
-    }
-  }
-  return sections.join("\n\n").trim();
+    if (!img.ocrText) return "";
+    const label = imageAttachments.length > 1 ? `[Image ${idx + 1}: ${img.name}]\n` : "";
+    return `${label}${img.ocrText}`;
+  };
+
+  const sections = await Promise.all(imageAttachments.map((img, i) => extractOne(img, i)));
+  return sections.filter(Boolean).join("\n\n").trim();
 }
 
 export async function buildPromptWithOptionalImageOcr(
   basePromptWithFiles: string,
   imageAttachments: NormalizedImageAttachment[],
-  promptOptions: BuildFinalPromptOptions
+  promptOptions: BuildFinalPromptOptions,
+  options: { imageUploaded?: boolean; ocrTimeoutMs?: number } = {}
 ): Promise<string> {
   let combinedRaw = basePromptWithFiles;
   if (imageAttachments.length > 0) {
-    const extractedText = await extractCombinedImageOcrText(imageAttachments);
-    if (extractedText) {
-      combinedRaw = `${buildScreenContextPrompt(extractedText)}\n\n[USER QUESTION / INSTRUCTION]\n${basePromptWithFiles}`;
-    } else {
-      combinedRaw = `${basePromptWithFiles}\n\n[NOTE: User attached ${imageAttachments.length} image(s) (${imageAttachments.map((a) => a.name).join(", ")}), which contained little or no OCR-readable text.]`;
-    }
+    const alreadyHasScreen =
+      basePromptWithFiles.includes("[SYSTEM INSTRUCTION FOR SCREEN CONTENT]") ||
+      basePromptWithFiles.includes("--- EXTRACTED SCREEN CONTENT ---");
+    const extractedText = alreadyHasScreen
+      ? ""
+      : await extractCombinedImageOcrText(imageAttachments, { timeoutMs: options.ocrTimeoutMs });
+    combinedRaw = composeScreenImageAndOcrPrompt(
+      basePromptWithFiles,
+      extractedText,
+      imageAttachments.map((a) => a.name),
+      { imageUploaded: options.imageUploaded }
+    );
   }
   return buildFinalPrompt(combinedRaw, promptOptions);
 }

@@ -501,3 +501,66 @@ export const usageTimerTickSchema = z.object({
 export const usageTimerPauseSchema = z.object({
   pendingDeltaSeconds: z.number().int().min(0).max(180).optional()
 });
+
+export const createReviewSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(2, "Please enter your name (at least 2 characters).")
+    .max(80, "Name cannot exceed 80 characters."),
+  city: z
+    .string()
+    .trim()
+    .min(2, "Please enter your city or address (at least 2 characters).")
+    .max(80, "City / Address cannot exceed 80 characters."),
+  country: z
+    .string()
+    .trim()
+    .min(2, "Please enter your country.")
+    .max(60, "Country cannot exceed 60 characters."),
+  company: z
+    .string()
+    .trim()
+    .min(1, "Please enter the company name.")
+    .max(80, "Company name cannot exceed 80 characters."),
+  role: z
+    .string()
+    .trim()
+    .min(2, "Please enter your role or position.")
+    .max(100, "Role cannot exceed 100 characters."),
+  track: z.enum(["product", "consulting"]),
+  roundsCleared: z
+    .string()
+    .trim()
+    .max(240, "Rounds covered cannot exceed 240 characters.")
+    .optional()
+    .default(""),
+  workflowUsed: z
+    .string()
+    .trim()
+    .max(200, "Workflow used cannot exceed 200 characters.")
+    .optional()
+    .default(""),
+  breakthrough: z
+    .string()
+    .trim()
+    .max(320, "Key breakthrough cannot exceed 320 characters.")
+    .optional()
+    .default(""),
+  shortQuote: z
+    .string()
+    .trim()
+    .max(280, "Summary quote cannot exceed 280 characters.")
+    .optional()
+    .default(""),
+  description: z
+    .string()
+    .trim()
+    .min(15, "Please share at least 15 characters describing your interview experience.")
+    .max(2000, "Description cannot exceed 2000 characters.")
+});
+
+export const adminReviewStatusSchema = z.object({
+  status: z.enum(["pending", "approved", "rejected"])
+});
+

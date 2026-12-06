@@ -1138,6 +1138,40 @@ function createWindow() {
   void loadConfiguredTargetUrl(win);
 }
 
+function notifyWindowVisibilityChanged(win) {
+  if (!win || win.isDestroyed()) return;
+  try {
+    win.webContents.send("ai-bridge:visibility-changed", { hidden: stealthHidden });
+  } catch {}
+}
+
+function toggleStealthWindowVisibility(targetWin = null) {
+  const win = targetWin && !targetWin.isDestroyed() ? targetWin : mainWin && !mainWin.isDestroyed() ? mainWin : null;
+  if (!win) return { ok: false, hidden: stealthHidden };
+  const activeUrl = win.webContents?.getURL?.() || "";
+  const isCurrentlyHidden = stealthHidden || !win.isVisible();
+  const plan = getStealthTogglePlan({
+    isHidden: isCurrentlyHidden,
+    isMinimized: win.isMinimized(),
+    targetOpacity: getEffectiveOpacityForUrl(activeUrl),
+    userAlwaysOnTop,
+    userContentProtection
+  });
+  stealthHidden = plan.nextHidden;
+  if (plan.mode === "hide") {
+    try {
+      win.setSkipTaskbar(true);
+      win.setIgnoreMouseEvents(true);
+      win.setOpacity(0);
+      win.hide();
+    } catch {}
+  } else {
+    showStealthWindowInactive(win, { targetOpacity: plan.opacity });
+  }
+  notifyWindowVisibilityChanged(win);
+  return { ok: true, hidden: stealthHidden };
+}
+
 function dispatchDesktopShortcut(action) {
   const now = Date.now();
   if (shouldSkipShortcutDispatch(lastShortcutDispatch, action, now)) return;
@@ -1145,27 +1179,7 @@ function dispatchDesktopShortcut(action) {
   console.log(`Shortcut triggered: ${action}`);
   const win = mainWin && !mainWin.isDestroyed() ? mainWin : null;
   if (action === "toggle-window") {
-    if (!win) return;
-    const activeUrl = win.webContents?.getURL?.() || "";
-    const isCurrentlyHidden = stealthHidden || !win.isVisible();
-    const plan = getStealthTogglePlan({
-      isHidden: isCurrentlyHidden,
-      isMinimized: win.isMinimized(),
-      targetOpacity: getEffectiveOpacityForUrl(activeUrl),
-      userAlwaysOnTop,
-      userContentProtection
-    });
-    stealthHidden = plan.nextHidden;
-    if (plan.mode === "hide") {
-      try {
-        win.setSkipTaskbar(true);
-        win.setIgnoreMouseEvents(true);
-        win.setOpacity(0);
-        win.hide();
-      } catch {}
-    } else {
-      showStealthWindowInactive(win, { targetOpacity: plan.opacity });
-    }
+    toggleStealthWindowVisibility(win);
     return;
   }
   if (action === "quit-app") { app.quit(); return; }
@@ -1264,6 +1278,21 @@ ipcMain.handle("ai-bridge:set-activity-state", (event, nextState) => {
   return { ok: true, busy: !isSafeToRefreshFrontend(activityState) };
 });
 
+ipcMain.handle("ai-bridge:toggle-window", (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender) || mainWin;
+  return toggleStealthWindowVisibility(win);
+});
+
+ipcMain.handle("ai-bridge:get-window-visibility", () => ({
+  ok: true,
+  hidden: stealthHidden
+}));
+
+ipcMain.handle("ai-bridge:close-window", () => {
+  app.quit();
+  return { ok: true };
+});
+
 const singleInstanceLock = app.requestSingleInstanceLock();
 if (!singleInstanceLock) {
   app.quit();
@@ -1272,6 +1301,7 @@ if (!singleInstanceLock) {
     if (mainWin && !mainWin.isDestroyed()) {
       stealthHidden = false;
       showStealthWindowInactive(mainWin, { clampBoundsToWorkArea: true });
+      notifyWindowVisibilityChanged(mainWin);
     }
   });
 

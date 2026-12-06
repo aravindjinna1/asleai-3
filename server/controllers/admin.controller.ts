@@ -36,12 +36,18 @@ import {
 } from "../db/admin.repo";
 import { broadcastStorefrontUpdate, generateInvoiceHtml } from "../services/admin.service";
 import {
+  deleteAdminReviewRepo,
+  listAdminReviewsRepo,
+  updateAdminReviewStatusRepo
+} from "../db/reviews.repo";
+import {
   evaluateDesktopUpdate,
   SUPER_ADMIN_EMAIL,
   type DesktopReleaseChannel,
   type SubscriptionStatus
 } from "../../shared/admin";
 import type { PricingPlan } from "../../shared/pricing";
+import type { CandidateReviewStatus } from "../../shared/types";
 
 export async function adminOverviewController(_req: Request, res: Response): Promise<void> {
   const overview = await getAdminOverviewRepo();
@@ -427,4 +433,45 @@ export async function adminListActivityController(req: Request, res: Response): 
   res.setHeader("Cache-Control", "no-store");
   res.json({ ok: true, logs });
 }
+
+export async function adminListReviewsController(req: Request, res: Response): Promise<void> {
+  const result = await listAdminReviewsRepo({
+    status: typeof req.query.status === "string" ? req.query.status : undefined,
+    q: typeof req.query.q === "string" ? req.query.q : undefined,
+    page: req.query.page ? Number(req.query.page) : 1,
+    limit: req.query.limit ? Number(req.query.limit) : 50
+  });
+  res.setHeader("Cache-Control", "no-store");
+  res.json({ ok: true, ...result });
+}
+
+export async function adminUpdateReviewStatusController(req: Request, res: Response): Promise<void> {
+  const { status } = req.body as { status: CandidateReviewStatus };
+  const review = await updateAdminReviewStatusRepo({
+    reviewId: String(req.params.id || ""),
+    status
+  });
+  await logAdminActivityRepo({
+    actorEmail: req.user?.email || SUPER_ADMIN_EMAIL,
+    action: "REVIEW_STATUS_UPDATED",
+    category: "config",
+    summary: `Marked review by ${review.name} (${review.company}) as ${status}`,
+    targetId: review.id
+  });
+  res.json({ ok: true, review });
+}
+
+export async function adminDeleteReviewController(req: Request, res: Response): Promise<void> {
+  const id = String(req.params.id || "");
+  await deleteAdminReviewRepo(id);
+  await logAdminActivityRepo({
+    actorEmail: req.user?.email || SUPER_ADMIN_EMAIL,
+    action: "REVIEW_DELETED",
+    category: "config",
+    summary: `Deleted user-submitted review ${id}`,
+    targetId: id
+  });
+  res.json({ ok: true });
+}
+
 

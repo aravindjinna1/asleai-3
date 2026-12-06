@@ -8,6 +8,7 @@ import {
   adminDeleteCouponController,
   adminDeleteDesktopReleaseController,
   adminDeletePricingController,
+  adminDeleteReviewController,
   adminDownloadInvoiceController,
   adminGetConfigController,
   adminGetUserDetailController,
@@ -15,6 +16,7 @@ import {
   adminListDesktopReleasesController,
   adminListPaymentsController,
   adminListPricingController,
+  adminListReviewsController,
   adminListSubscriptionsController,
   adminListUsersController,
   adminOverviewController,
@@ -25,6 +27,7 @@ import {
   adminUpdateCouponController,
   adminUpdateDesktopReleaseController,
   adminUpdatePricingController,
+  adminUpdateReviewStatusController,
   adminUpdateSubscriptionController,
   adminUpdateUserBetaController,
   adminUpdateUserRoleController,
@@ -41,6 +44,7 @@ import {
   adminPricingCardUpdateSchema,
   adminProductConfigUpdateSchema,
   adminRefundSchema,
+  adminReviewStatusSchema,
   adminSubscriptionUpdateSchema,
   adminUserBetaSchema,
   adminUserRoleSchema,
@@ -149,3 +153,12 @@ adminRouter.post(
   asyncHandler(adminSetLatestDesktopReleaseController)
 );
 adminRouter.delete("/desktop-releases/:id", asyncHandler(adminDeleteDesktopReleaseController));
+
+adminRouter.get("/reviews", asyncHandler(adminListReviewsController));
+adminRouter.patch(
+  "/reviews/:id/status",
+  validateBody(adminReviewStatusSchema),
+  asyncHandler(adminUpdateReviewStatusController)
+);
+adminRouter.delete("/reviews/:id", asyncHandler(adminDeleteReviewController));
+

@@ -4,6 +4,8 @@ import {
   buildSafeReceipt,
   classifyRazorpayApiError,
   computeRazorpaySignature,
+  maskRazorpayKeyId,
+  resolveRazorpayCredentialsFromSources,
   validateOrderAmountPaise,
   verifyRazorpaySignature
 } from "./razorpay.helpers";
@@ -103,3 +105,46 @@ test("classifyRazorpayApiError maps 401 authentication errors vs 500 upstream fa
   });
   assert.equal(apiErr.statusCode, 500);
 });
+
+test("maskRazorpayKeyId masks key identifiers without exposing full key", () => {
+  assert.equal(maskRazorpayKeyId(""), "(empty)");
+  assert.equal(maskRazorpayKeyId("rzp_test_1234567890abcd"), "rzp_test_1...abcd");
+  assert.equal(maskRazorpayKeyId("short"), "shor***");
+});
+
+test("resolveRazorpayCredentialsFromSources resolves matched pairs and respects environment precedence", () => {
+  const devResult = resolveRazorpayCredentialsFromSources({
+    nodeEnv: "development",
+    fileEnv: { RAZORPAY_KEY_ID: '"rzp_test_file123"', RAZORPAY_KEY_SECRET: " sec_file " },
+    processEnv: { RAZORPAY_KEY_ID: "rzp_test_proc123", RAZORPAY_KEY_SECRET: "sec_proc" }
+  });
+  assert.deepEqual(devResult, {
+    keyId: "rzp_test_file123",
+    keySecret: "sec_file",
+    source: "file"
+  });
+
+  const prodResult = resolveRazorpayCredentialsFromSources({
+    nodeEnv: "production",
+    fileEnv: { RAZORPAY_KEY_ID: "rzp_test_file123", RAZORPAY_KEY_SECRET: "sec_file" },
+    processEnv: { RAZORPAY_KEY_ID: "rzp_live_proc123", RAZORPAY_KEY_SECRET: "sec_proc" }
+  });
+  assert.deepEqual(prodResult, {
+    keyId: "rzp_live_proc123",
+    keySecret: "sec_proc",
+    source: "process_env"
+  });
+
+  // Never mix file Key ID with process.env Key Secret when process.env has a complete pair
+  const noCrossMix = resolveRazorpayCredentialsFromSources({
+    nodeEnv: "development",
+    fileEnv: { RAZORPAY_KEY_ID: "rzp_test_orphan" },
+    processEnv: { RAZORPAY_KEY_ID: "rzp_test_proc_full", RAZORPAY_KEY_SECRET: "sec_proc_full" }
+  });
+  assert.deepEqual(noCrossMix, {
+    keyId: "rzp_test_proc_full",
+    keySecret: "sec_proc_full",
+    source: "process_env"
+  });
+});
+

@@ -7,7 +7,6 @@ import {
   Check,
   CheckCircle2,
   CreditCard,
-  Info,
   Loader2,
   Lock,
   Minus,
@@ -444,7 +443,7 @@ export function PricingSection() {
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5 mb-9">
           <div className="max-w-2xl">
             <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.16em] text-[#6d28d9] mb-2">
-              Free Trial &amp; Transparent Plans · Live MongoDB Pricing
+              Free Trial &amp; Transparent Plans
             </p>
             <h2 className="font-landing-display text-2xl sm:text-3xl lg:text-[2.35rem] font-semibold tracking-tight text-[#0f172a] [text-wrap:balance]">
               Flexible pricing built for live interview seasons.
@@ -488,7 +487,7 @@ export function PricingSection() {
               </button>
             </div>
             <span className="text-xs font-mono text-[#64748b] tabular-nums">
-              Illustrative Conversion: $1 = ₹{ILLUSTRATIVE_USD_TO_INR_RATE} · Razorpay INR Checkout
+              Secure INR Checkout via Razorpay
             </span>
           </div>
         </div>
@@ -552,7 +551,7 @@ export function PricingSection() {
               </div>
               <div className="flex items-start gap-2">
                 <Check className="w-4 h-4 text-[#059669] mt-0.5 shrink-0" />
-                <span>HMAC-verified instant plan activation</span>
+                <span>Instant plan activation</span>
               </div>
             </div>
           </div>
@@ -941,13 +940,6 @@ export function PricingSection() {
           </div>
         )}
 
-        {/* Bottom Transparency Note */}
-        <p className="mt-6 text-xs text-[#64748b] flex items-center gap-2">
-          <Info className="w-4 h-4 text-[#7c3aed] shrink-0" />
-          <span>
-            USD to INR equivalents use an illustrative rate of $1 = ₹{ILLUSTRATIVE_USD_TO_INR_RATE} for display clarity. Paid plans process in INR via Razorpay Standard Checkout and sync subscriptions directly in MongoDB.
-          </span>
-        </p>
       </div>
 
       {/* Interactive Plan Checkout & Razorpay Payment Modal */}
@@ -1007,8 +999,8 @@ export function PricingSection() {
                     </h4>
                     <p className="mt-1 text-xs text-[#047857] leading-relaxed">
                       {checkoutReceipt.kind === "trial"
-                        ? `Your ${previewPlan.name} access has been recorded in MongoDB.`
-                        : `Your Razorpay payment was cryptographically verified and your ${previewPlan.name} subscription is now active.`}
+                        ? `Your ${previewPlan.name} access is now active on your account.`
+                        : `Your Razorpay payment was verified and your ${previewPlan.name} subscription is now active.`}
                     </p>
                   </div>
                 </div>
@@ -1271,7 +1263,7 @@ export function PricingSection() {
                     <span>
                       {previewPlan.isTrial
                         ? "Instant ₹0 activation"
-                        : "Secured by Razorpay · HMAC-SHA256 verified"}
+                        : "Secured by Razorpay Checkout"}
                     </span>
                   </span>
 

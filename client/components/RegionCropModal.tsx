@@ -90,9 +90,13 @@ export function RegionCropModal(props: RegionCropModalProps) {
     }
     const scaleX = img.naturalWidth / canvas.width;
     const scaleY = img.naturalHeight / canvas.height;
+    const rawW = Math.max(1, Math.round(rect.w * scaleX));
+    const rawH = Math.max(1, Math.round(rect.h * scaleY));
+    const maxDim = 1440;
+    const downScale = rawW > maxDim || rawH > maxDim ? Math.min(maxDim / rawW, maxDim / rawH) : 1;
     const cropCanvas = document.createElement("canvas");
-    cropCanvas.width = Math.max(1, Math.round(rect.w * scaleX));
-    cropCanvas.height = Math.max(1, Math.round(rect.h * scaleY));
+    cropCanvas.width = Math.max(1, Math.round(rawW * downScale));
+    cropCanvas.height = Math.max(1, Math.round(rawH * downScale));
     const ctx = cropCanvas.getContext("2d");
     if (ctx) {
       ctx.drawImage(
@@ -192,7 +196,7 @@ export function RegionCropModal(props: RegionCropModalProps) {
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#a78bfa]/20 hover:bg-[#a78bfa]/30 ring-1 ring-[#a78bfa]/45 text-xs font-semibold text-[#e9d5ff] cursor-pointer transition-all"
             >
               <FileSearch className="w-3.5 h-3.5 text-[#c4b5fd]" />
-              <span>OCR Full Image</span>
+              <span>Extract Text + Image</span>
             </button>
 
             <button
@@ -202,7 +206,7 @@ export function RegionCropModal(props: RegionCropModalProps) {
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#a78bfa]/20 hover:bg-[#a78bfa]/30 ring-1 ring-[#a78bfa]/45 disabled:opacity-45 text-xs font-semibold text-[#e9d5ff] cursor-pointer transition-all"
             >
               <Crop className="w-3.5 h-3.5 text-[#c4b5fd]" />
-              <span>Crop &amp; Run OCR</span>
+              <span>Crop &amp; Extract Text</span>
             </button>
 
             <button
@@ -214,7 +218,7 @@ export function RegionCropModal(props: RegionCropModalProps) {
               className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-[#7c3aed] hover:bg-[#e11d48] text-xs font-semibold text-white shadow-[0_8px_20px_-6px_rgba(124,58,237,0.5)] cursor-pointer transition-all"
             >
               <Paperclip className="w-3.5 h-3.5" />
-              <span>Attach for Vision AI</span>
+              <span>Attach Image + Text</span>
             </button>
           </div>
         </div>

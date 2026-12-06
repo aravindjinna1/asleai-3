@@ -298,6 +298,7 @@ describe("electron desktop shortcuts and stealth toggle policy", () => {
     expect(winOpts).toMatchObject({
       show: false,
       skipTaskbar: true,
+      frame: false,
       minimizable: false,
       maximizable: false,
       autoHideMenuBar: true,

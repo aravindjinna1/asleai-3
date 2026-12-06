@@ -285,7 +285,7 @@ function buildStealthBrowserWindowOptions({
     skipTaskbar: true,
     transparent: false,
     backgroundColor: "#0b1120",
-    frame: true,
+    frame: false,
     autoHideMenuBar: true,
     alwaysOnTop: true,
     minimizable: false,

@@ -9,6 +9,7 @@ import {
   LayoutDashboard,
   Lock,
   Menu,
+  MessageSquareQuote,
   Repeat,
   ShieldCheck,
   Sliders,
@@ -24,6 +25,7 @@ import { AdminDesktopUpdatesTab } from "./AdminDesktopUpdatesTab";
 import { AdminOverviewTab } from "./AdminOverviewTab";
 import { AdminPaymentsTab } from "./AdminPaymentsTab";
 import { AdminPricingTab } from "./AdminPricingTab";
+import { AdminReviewsTab } from "./AdminReviewsTab";
 import { AdminSecurityTab } from "./AdminSecurityTab";
 import { AdminSubscriptionsTab } from "./AdminSubscriptionsTab";
 import { AdminUsersTab } from "./AdminUsersTab";
@@ -31,6 +33,7 @@ import { AdminUsersTab } from "./AdminUsersTab";
 type AdminTabId =
   | "overview"
   | "users"
+  | "reviews"
   | "pricing"
   | "subscriptions"
   | "payments"
@@ -41,6 +44,7 @@ type AdminTabId =
 const NAV_ITEMS: { id: AdminTabId; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "overview", label: "Dashboard Overview", icon: LayoutDashboard },
   { id: "users", label: "User Management", icon: Users },
+  { id: "reviews", label: "User Reviews", icon: MessageSquareQuote },
   { id: "pricing", label: "Pricing & Plans", icon: Tags },
   { id: "subscriptions", label: "Subscription Management", icon: Repeat },
   { id: "payments", label: "Payment Management", icon: CreditCard },
@@ -224,6 +228,7 @@ export function AdminDashboardShell() {
                 <button
                   type="button"
                   onClick={() => setMobileMenuOpen(false)}
+                  aria-label="Close admin menu"
                   className="p-1.5 text-slate-500 cursor-pointer"
                 >
                   <X className="w-4 h-4" />
@@ -322,6 +327,7 @@ export function AdminDashboardShell() {
             />
           )}
           {activeTab === "users" && <AdminUsersTab onToast={showToast} />}
+          {activeTab === "reviews" && <AdminReviewsTab onToast={showToast} />}
           {activeTab === "pricing" && <AdminPricingTab onToast={showToast} />}
           {activeTab === "subscriptions" && <AdminSubscriptionsTab onToast={showToast} />}
           {activeTab === "payments" && <AdminPaymentsTab onToast={showToast} />}

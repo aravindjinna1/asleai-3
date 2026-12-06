@@ -463,3 +463,67 @@ export function buildQuickRoundIdentityResponse(interviewMode = true): string {
   ].join("\n");
 }
 
+export function composeScreenImageAndOcrPrompt(
+  basePromptWithFiles: string,
+  extractedText: string,
+  imageNames: string[] = [],
+  options: { imageUploaded?: boolean } = {}
+): string {
+  const base = String(basePromptWithFiles || "").trim();
+  const cleanOcr = String(extractedText || "").trim();
+  const namesLabel = imageNames.filter(Boolean).join(", ") || "screen-capture.png";
+  const imageUploaded = options.imageUploaded !== false;
+
+  const alreadyHasScreenContext =
+    base.includes("[SYSTEM INSTRUCTION FOR SCREEN CONTENT]") ||
+    base.includes("--- EXTRACTED SCREEN CONTENT ---");
+
+  if (alreadyHasScreenContext) {
+    if (!imageUploaded) return base;
+    if (base.includes("[MULTIMODAL SCREEN ANALYSIS]")) return base;
+    return [
+      base,
+      "",
+      "[MULTIMODAL SCREEN ANALYSIS]",
+      `The full captured screenshot image(s) (${namesLabel}) are also attached. Inspect both the attached image(s) and the extracted text above together (especially diagrams, code indentation, symbols, or UI layout) to provide the most accurate answer.`
+    ].join("\n");
+  }
+
+  if (cleanOcr) {
+    const contextHeader = [
+      "[SYSTEM INSTRUCTION FOR SCREEN CONTENT]",
+      "",
+      imageUploaded
+        ? `You are an AI assistant analyzing both the attached screenshot image(s) (${namesLabel}) and the text extracted from the user's current screen via OCR.`
+        : "You are an AI assistant analyzing content extracted from the user's current screen.",
+      "",
+      "The following text was extracted from the currently visible screen using OCR:",
+      "",
+      "--- EXTRACTED SCREEN CONTENT ---",
+      cleanOcr,
+      "--- END OF SCREEN CONTENT ---",
+      "",
+      imageUploaded
+        ? "Use BOTH the attached screenshot image(s) and the extracted screen text above. Cross-check visual details (diagrams, charts, code formatting, formulas, UI state, or small symbols) in the image with the OCR text for maximum accuracy."
+        : "Analyze the extracted content and understand its structure.",
+      "",
+      "If it contains a question or multiple-choice question, identify the question and evaluate all available answer options.",
+      "",
+      "If it contains educational content, understand the topic and answer questions based on the extracted information.",
+      "",
+      "Do not assume that every extracted screen contains a question. Handle articles, notes, code, presentations, and other content appropriately."
+    ].join("\n");
+
+    return base ? `${contextHeader}\n\n[USER QUESTION / INSTRUCTION]\n${base}` : contextHeader;
+  }
+
+  if (imageUploaded) {
+    const visualBlock = `[ATTACHED SCREENSHOT IMAGE(S): ${namesLabel}]\nExamine the attached image(s) carefully to read all visible questions, code, diagrams, or UI details and answer accurately.`;
+    return base ? `${base}\n\n${visualBlock}` : visualBlock;
+  }
+
+  const fallbackNote = `[NOTE: User attached ${Math.max(1, imageNames.length)} image(s) (${namesLabel}), which contained little or no OCR-readable text.]`;
+  return base ? `${base}\n\n${fallbackNote}` : fallbackNote;
+}
+
+

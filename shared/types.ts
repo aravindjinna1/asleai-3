@@ -248,6 +248,10 @@ export interface DesktopBridgeApi {
   setAlwaysOnTop?: (flag: boolean) => Promise<{ ok: boolean; alwaysOnTop: boolean }>;
   setContentProtection?: (flag: boolean) => Promise<{ ok: boolean; contentProtection: boolean }>;
   setCompactMode?: (flag: boolean) => Promise<{ ok: boolean; compact: boolean }>;
+  toggleWindow?: () => Promise<{ ok: boolean; hidden: boolean }>;
+  closeWindow?: () => Promise<{ ok: boolean }>;
+  getWindowVisibility?: () => Promise<{ ok: boolean; hidden: boolean }>;
+  onWindowVisibilityChange?: (callback: (payload: { hidden: boolean }) => void) => () => void;
   onShortcut?: (callback: (action: string, value?: number) => void) => () => void;
   onUpdateStatus?: (callback: (status: DesktopUpdaterStatus) => void) => () => void;
   onFrontendUpdate?: (
@@ -260,3 +264,27 @@ declare global {
     aiBridgeDesktop?: DesktopBridgeApi;
   }
 }
+
+export type CandidateReviewStatus = "pending" | "approved" | "rejected";
+
+export interface CandidateReviewSubmission {
+  id: string;
+  name: string;
+  initials: string;
+  city: string;
+  country: string;
+  company: string;
+  role: string;
+  track: "product" | "consulting";
+  trackLabel: string;
+  roundsCleared: string;
+  workflowUsed: string;
+  breakthrough: string;
+  shortQuote: string;
+  fullStory: string;
+  status: CandidateReviewStatus;
+  submitterEmail: string | null;
+  createdAt: string | Date;
+  updatedAt: string | Date;
+}
+

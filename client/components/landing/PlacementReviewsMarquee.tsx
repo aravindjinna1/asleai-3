@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -10,6 +11,7 @@ import {
   Globe2,
   Layers,
   Mic,
+  Plus,
   Sparkles,
   X
 } from "lucide-react";
@@ -21,6 +23,7 @@ import {
   type PlacementReview,
   type ReviewAccent
 } from "@/shared/placement-reviews";
+import { AddReviewModal } from "./AddReviewModal";
 import { CompanyLogoBadge } from "./CompanyLogo";
 
 const ACCENT_STYLES: Record<
@@ -158,6 +161,12 @@ function ReviewProfileCard({
 export function PlacementReviewsMarquee() {
   const [trackFilter, setTrackFilter] = useState<"all" | HiringTrack>("all");
   const [selectedReviewId, setSelectedReviewId] = useState<string | null>(null);
+  const [addReviewOpen, setAddReviewOpen] = useState(false);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const visibleReviews = filterPlacementReviews(PLACEMENT_REVIEWS, trackFilter);
   const selectedIndex = selectedReviewId
@@ -221,38 +230,51 @@ export function PlacementReviewsMarquee() {
             </p>
           </div>
 
-          {/* Interactive Track Filter (Functional Segmented Buttons) */}
+          {/* Interactive Track Filter + Add Review Button on the Same Line */}
           <div className="flex flex-col sm:items-end gap-2 shrink-0">
-            <div
-              role="group"
-              aria-label="Filter candidate stories by company track"
-              className="inline-flex items-center gap-1 p-1.5 rounded-2xl bg-[#f1f5f9] shadow-[inset_0_1px_2px_rgba(15,23,42,0.06)] self-start lg:self-auto"
-            >
-              {(
-                [
-                  { id: "all", label: "All Stories" },
-                  { id: "product", label: "Product Firms" },
-                  { id: "consulting", label: "Big 4 & Services" }
-                ] as const
-              ).map((tab) => {
-                const isActive = trackFilter === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    suppressHydrationWarning
-                    aria-pressed={isActive}
-                    onClick={() => setTrackFilter(tab.id)}
-                    className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
-                      isActive
-                        ? "bg-white text-[#6d28d9] shadow-[0_4px_12px_-4px_rgba(15,23,42,0.14)]"
-                        : "text-[#475569] hover:text-[#0f172a]"
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                );
-              })}
+            <div className="flex flex-wrap items-center gap-2.5 self-start lg:self-auto">
+              <div
+                role="group"
+                aria-label="Filter candidate stories by company track"
+                className="inline-flex items-center gap-1 p-1.5 rounded-2xl bg-[#f1f5f9] shadow-[inset_0_1px_2px_rgba(15,23,42,0.06)]"
+              >
+                {(
+                  [
+                    { id: "all", label: "All Stories" },
+                    { id: "product", label: "Product Firms" },
+                    { id: "consulting", label: "Big 4 & Services" }
+                  ] as const
+                ).map((tab) => {
+                  const isActive = trackFilter === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      suppressHydrationWarning
+                      aria-pressed={isActive}
+                      onClick={() => setTrackFilter(tab.id)}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
+                        isActive
+                          ? "bg-white text-[#6d28d9] shadow-[0_4px_12px_-4px_rgba(15,23,42,0.14)]"
+                          : "text-[#475569] hover:text-[#0f172a]"
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                suppressHydrationWarning
+                data-testid="open-add-review-btn"
+                onClick={() => setAddReviewOpen(true)}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-[#7c3aed] hover:bg-[#6d28d9] text-xs font-semibold text-white shadow-[0_10px_22px_-8px_rgba(124,58,237,0.45)] transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Review</span>
+              </button>
             </div>
             <p className="text-[11px] font-medium text-[#64748b]">
               Hover to pause motion · Click any card for role &amp; interview breakdown
@@ -301,22 +323,18 @@ export function PlacementReviewsMarquee() {
         </div>
       </div>
 
-      {/* Transparent Illustrative Note */}
-      <div className="max-w-[1200px] mx-auto px-6 mt-5">
-        <p className="text-xs text-[#64748b] text-center leading-relaxed">
-          Illustrative candidate profiles and representative interview scenarios demonstrating Quick Round AI workflows across product and consulting hiring loops—not affiliated with or endorsed by the listed organizations.
-        </p>
-      </div>
-
       {/* Accessible Profile Detail Popup */}
-      {activeReview && activeAccent && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="placement-review-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0f172a]/55 backdrop-blur-sm p-4"
-          onClick={() => setSelectedReviewId(null)}
-        >
+      {mounted &&
+        activeReview &&
+        activeAccent &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="placement-review-modal-title"
+            className="fixed inset-0 z-[80] flex items-center justify-center bg-[#0f172a]/55 backdrop-blur-sm p-4"
+            onClick={() => setSelectedReviewId(null)}
+          >
           <div
             className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl bg-white shadow-[0_32px_90px_-16px_rgba(15,23,42,0.38)]"
             onClick={(e) => e.stopPropagation()}
@@ -418,10 +436,6 @@ export function PlacementReviewsMarquee() {
                 </div>
               </div>
 
-              <p className="text-[11px] text-[#64748b] leading-relaxed">
-                Illustrative candidate scenario demonstrating Quick Round AI interview preparation and real-time assistance workflows. Not affiliated with or endorsed by {activeReview.company}.
-              </p>
-
               {/* Modal Footer Controls */}
               <div className="pt-4 border-t border-[#f1f5f9] flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
@@ -462,8 +476,11 @@ export function PlacementReviewsMarquee() {
               </div>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
+
+      <AddReviewModal open={addReviewOpen} onClose={() => setAddReviewOpen(false)} />
     </section>
   );
 }

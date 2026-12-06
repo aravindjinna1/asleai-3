@@ -8,6 +8,7 @@ import {
   Plus_Jakarta_Sans
 } from "next/font/google";
 import "@/client/styles/globals.css";
+import { ElectronWindowBar } from "@/client/components/ElectronWindowBar";
 import { QueryProvider } from "@/client/components/QueryProvider";
 
 const plusJakarta = Plus_Jakarta_Sans({
@@ -67,7 +68,10 @@ export default function RootLayout({
         suppressHydrationWarning
         className="min-h-screen bg-[#090e1a] text-[#eef2fb] antialiased"
       >
-        <QueryProvider>{children}</QueryProvider>
+        <QueryProvider>
+          <ElectronWindowBar />
+          {children}
+        </QueryProvider>
         <Script
           src="https://checkout.razorpay.com/v1/checkout.js"
           strategy="afterInteractive"

@@ -778,3 +778,26 @@ pre,
   -webkit-app-region: no-drag;
 }
 
+:root {
+  --qr-titlebar-h: 0px;
+}
+
+html.qr-electron-frameless {
+  --qr-titlebar-h: 32px;
+}
+
+html.qr-electron-frameless body {
+  padding-top: var(--qr-titlebar-h);
+}
+
+html.qr-electron-frameless .qr-workspace {
+  height: calc(100vh - var(--qr-titlebar-h));
+  min-height: calc(100vh - var(--qr-titlebar-h));
+}
+
+html.qr-electron-frameless .fixed.inset-0,
+html.qr-electron-frameless .fixed.inset-y-0,
+html.qr-electron-frameless .sticky.top-0 {
+  top: var(--qr-titlebar-h);
+}
+

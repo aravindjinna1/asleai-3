@@ -291,7 +291,7 @@ export function LandingView() {
                 <span>AI for</span>
               </span>{" "}
               <em className="italic font-semibold bg-gradient-to-r from-[#7c3aed] via-[#c026d3] to-[#f43f5e] bg-clip-text text-transparent pr-1">
-                Interviews.
+                Live Interviews.
               </em>
             </h1>
 

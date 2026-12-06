@@ -14,6 +14,15 @@ contextBridge.exposeInMainWorld("aiBridgeDesktop", {
   setAlwaysOnTop: (flag) => ipcRenderer.invoke("ai-bridge:set-always-on-top", flag),
   setContentProtection: (flag) => ipcRenderer.invoke("ai-bridge:set-content-protection", flag),
   setCompactMode: (flag) => ipcRenderer.invoke("ai-bridge:set-compact-mode", flag),
+  toggleWindow: () => ipcRenderer.invoke("ai-bridge:toggle-window"),
+  closeWindow: () => ipcRenderer.invoke("ai-bridge:close-window"),
+  getWindowVisibility: () => ipcRenderer.invoke("ai-bridge:get-window-visibility"),
+  onWindowVisibilityChange: (callback) => {
+    if (typeof callback !== "function") return () => {};
+    const handler = (_event, payload) => callback(payload);
+    ipcRenderer.on("ai-bridge:visibility-changed", handler);
+    return () => ipcRenderer.removeListener("ai-bridge:visibility-changed", handler);
+  },
   onShortcut: (callback) => {
     if (typeof callback !== "function") return () => {};
     const handler = (_event, action, value) => callback(action, value);

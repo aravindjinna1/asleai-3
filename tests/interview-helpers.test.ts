@@ -6,6 +6,7 @@ import {
   buildQuickRoundIdentityResponse,
   buildResumeAndJdBlock,
   cleanInterviewTranscript,
+  composeScreenImageAndOcrPrompt,
   formatTextAttachmentsBlock,
   getAnswerStylePreset,
   getFallbackProviderOrder,
@@ -223,5 +224,66 @@ describe("shared/interview-helpers", () => {
     const directReply = buildQuickRoundIdentityResponse(true);
     expect(directReply).toContain("QuickRound AI");
     expect(directReply).not.toMatch(/DeepAI|ChatGPT|Gemini|Quick Hire/i);
+  });
+
+  it("combines both attached screenshot image context and OCR-extracted text without duplicating headers", () => {
+    const combinedWithImage = composeScreenImageAndOcrPrompt(
+      "Provide clear, accurate answers based on this image for the questions or problems shown.",
+      "What is the time complexity of binary search?\nA) O(n)\nB) O(log n)",
+      ["screen-capture.png"],
+      { imageUploaded: true }
+    );
+    expect(combinedWithImage).toContain("both the attached screenshot image(s)");
+    expect(combinedWithImage).toContain("--- EXTRACTED SCREEN CONTENT ---");
+    expect(combinedWithImage).toContain("What is the time complexity of binary search?");
+    expect(combinedWithImage).toContain("Use BOTH the attached screenshot image(s) and the extracted screen text");
+    expect(combinedWithImage).toContain("[USER QUESTION / INSTRUCTION]");
+
+    // If composer already inserted OCR text block, do not duplicate EXTRACTED SCREEN CONTENT
+    const preInserted = composeScreenImageAndOcrPrompt(
+      combinedWithImage,
+      "What is the time complexity of binary search?",
+      ["screen-crop.png"],
+      { imageUploaded: true }
+    );
+    expect(preInserted.match(/--- EXTRACTED SCREEN CONTENT ---/g)?.length).toBe(1);
+    expect(preInserted).toContain("[MULTIMODAL SCREEN ANALYSIS]");
+
+    // When image upload was unavailable (e.g. text-only fallback), still passes full OCR text
+    const textOnlyFallback = composeScreenImageAndOcrPrompt(
+      "Answer this MCQ",
+      "Question 1: Which hook caches values?",
+      ["screen-capture.png"],
+      { imageUploaded: false }
+    );
+    expect(textOnlyFallback).toContain("--- EXTRACTED SCREEN CONTENT ---");
+    expect(textOnlyFallback).not.toContain("both the attached screenshot image(s)");
+  });
+
+  it("buildPromptWithOptionalImageOcr preserves pre-extracted attachment ocrText alongside imageUploaded flag", async () => {
+    const { buildPromptWithOptionalImageOcr } = await import(
+      "../server/services/ai-providers.service"
+    );
+    const samplePng =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    const normalized = normalizeIncomingAttachments({
+      attachments: [
+        {
+          kind: "image",
+          name: "screen-capture.png",
+          imageDataUrl: samplePng,
+          ocrText: "function twoSum(nums, target) {}"
+        }
+      ]
+    });
+    const prompt = await buildPromptWithOptionalImageOcr(
+      "Solve the coding problem shown.",
+      normalized.imageAttachments,
+      { interviewMode: true, answerStyle: "coding_dsa" },
+      { imageUploaded: true }
+    );
+    expect(prompt).toContain("function twoSum(nums, target) {}");
+    expect(prompt).toContain("attached screenshot image(s)");
+    expect(prompt).toContain("Solve the coding problem shown.");
   });
 });

@@ -1,13 +1,18 @@
 import type { Worker } from "tesseract.js";
 import { PNG } from "pngjs";
+import crypto from "crypto";
 import os from "os";
 import path from "path";
 import fs from "fs";
 
 const MAX_EXTRACTED_CHARS = 16000;
 const TESSDATA_CACHE_DIR = path.join(os.tmpdir(), "ai-bridge-tessdata");
+const OCR_CACHE_TTL_MS = 120_000;
+const OCR_CACHE_MAX_ENTRIES = 16;
 
 let workerPromise: Promise<Worker> | null = null;
+const inFlightOcr = new Map<string, Promise<OcrExtractionResult>>();
+const ocrResultCache = new Map<string, { expiresAt: number; result: OcrExtractionResult }>();
 
 function ensureCacheDir(): void {
   try {
@@ -40,6 +45,10 @@ export async function getOcrWorker(): Promise<Worker> {
     })();
   }
   return workerPromise;
+}
+
+export async function prewarmOcrWorker(): Promise<void> {
+  await getOcrWorker();
 }
 
 export async function terminateOcrWorker(): Promise<void> {
@@ -233,13 +242,32 @@ export interface OcrExtractionResult {
   invertedForDarkMode?: boolean;
 }
 
-export async function extractTextFromImageBuffer(
-  inputBuffer: Buffer
-): Promise<OcrExtractionResult> {
-  if (!Buffer.isBuffer(inputBuffer) || inputBuffer.length === 0) {
-    throw new Error("No screenshot image data was received for OCR.");
-  }
+function hashImageBuffer(buf: Buffer): string {
+  return crypto.createHash("sha256").update(buf).digest("hex");
+}
 
+function getCachedOcrResult(hash: string): OcrExtractionResult | null {
+  const entry = ocrResultCache.get(hash);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    ocrResultCache.delete(hash);
+    return null;
+  }
+  return entry.result;
+}
+
+function setCachedOcrResult(hash: string, result: OcrExtractionResult): void {
+  if (ocrResultCache.size >= OCR_CACHE_MAX_ENTRIES) {
+    const oldestKey = ocrResultCache.keys().next().value;
+    if (oldestKey) ocrResultCache.delete(oldestKey);
+  }
+  ocrResultCache.set(hash, {
+    expiresAt: Date.now() + OCR_CACHE_TTL_MS,
+    result
+  });
+}
+
+async function runOcrExtractionUncached(inputBuffer: Buffer): Promise<OcrExtractionResult> {
   let processed: PreprocessResult | null = null;
   let workingBuffer: Buffer | null = null;
 
@@ -295,11 +323,45 @@ export async function extractTextFromImageBuffer(
   }
 }
 
-export function buildScreenContextPrompt(extractedText: string, existingUserText = ""): string {
+export async function extractTextFromImageBuffer(
+  inputBuffer: Buffer
+): Promise<OcrExtractionResult> {
+  if (!Buffer.isBuffer(inputBuffer) || inputBuffer.length === 0) {
+    throw new Error("No screenshot image data was received for OCR.");
+  }
+
+  const hash = hashImageBuffer(inputBuffer);
+  const cached = getCachedOcrResult(hash);
+  if (cached) return cached;
+
+  const existingPromise = inFlightOcr.get(hash);
+  if (existingPromise) return existingPromise;
+
+  const task = runOcrExtractionUncached(inputBuffer)
+    .then((result) => {
+      setCachedOcrResult(hash, result);
+      return result;
+    })
+    .finally(() => {
+      inFlightOcr.delete(hash);
+    });
+
+  inFlightOcr.set(hash, task);
+  return task;
+}
+
+export function buildScreenContextPrompt(
+  extractedText: string,
+  existingUserText = "",
+  options: { imageAttached?: boolean } = {}
+): string {
+  const imageAttached = Boolean(options.imageAttached);
   const block = [
     "[SYSTEM INSTRUCTION FOR SCREEN CONTENT]",
     "",
-    "You are an AI assistant analyzing content extracted from the user's current screen.",
+    imageAttached
+      ? "You are an AI assistant analyzing both the attached screenshot image(s) and content extracted from the user's current screen."
+      : "You are an AI assistant analyzing content extracted from the user's current screen.",
     "",
     "The following text was extracted from the currently visible screen using OCR:",
     "",
@@ -307,7 +369,9 @@ export function buildScreenContextPrompt(extractedText: string, existingUserText
     extractedText,
     "--- END OF SCREEN CONTENT ---",
     "",
-    "Analyze the extracted content and understand its structure.",
+    imageAttached
+      ? "Analyze both the attached screenshot image(s) and the extracted text above together (cross-checking diagrams, code formatting, UI elements, and symbols OCR may miss)."
+      : "Analyze the extracted content and understand its structure.",
     "",
     "If it contains a question or multiple-choice question, identify the question and evaluate all available answer options.",
     "",

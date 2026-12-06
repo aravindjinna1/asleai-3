@@ -157,8 +157,8 @@ const TRUST_GUARANTEES = [
   {
     icon: Lock,
     badge: "Encrypted in Transit",
-    title: "TLS 1.3 + Argon2id Auth",
-    desc: "Every session runs over HTTPS with Argon2id password hashing and rotating HTTP-only session cookies.",
+    title: "Encrypted Auth & Sessions",
+    desc: "Every session runs over HTTPS with strong password protection and secure HTTP-only session tokens.",
     tone: "bg-[#f5f3ff] text-[#7c3aed]"
   },
   {
@@ -210,7 +210,7 @@ export function FeaturesAudioSection() {
                 <span className="w-7 h-7 rounded-xl bg-[#ecfdf5] flex items-center justify-center">
                   <Headphones className="w-4 h-4 text-[#059669]" />
                 </span>
-                <span>16kHz PCM AudioWorklet · Rolling Ring Buffer</span>
+                <span>Live Speaker Audio · 30s Rolling Buffer</span>
               </div>
               <h3 className="font-landing-display text-2xl lg:text-[1.75rem] font-semibold text-[#0f172a] leading-snug">
                 Never miss a fast question—even through earbuds.
@@ -314,7 +314,7 @@ export function FeaturesAudioSection() {
             </div>
 
             <div className="mt-4 pt-3 border-t border-[#e2e8f0]/80 flex items-center justify-between text-[11px] text-[#64748b]">
-              <span>Includes automatic tech-term normalization (Node.js, MongoDB, Kubernetes)</span>
+              <span>Includes automatic technical term recognition</span>
             </div>
           </div>
         </div>
@@ -457,7 +457,7 @@ export function FeaturesDetailsAndWorkflow() {
                     Stealth Screen Capture &amp; Local OCR Fallback
                   </h3>
                   <p className="mt-1.5 text-sm text-[#475569] leading-relaxed">
-                    Grab coding problems, system diagrams, or active browser URLs without switching tabs. Visual content routes cleanly into Vision or falls back to local Tesseract OCR automatically.
+                    Grab coding problems, system diagrams, or active browser URLs without switching tabs. Visual content is analyzed cleanly and extracted into clear context automatically.
                   </p>
                 </div>
               </div>
@@ -568,7 +568,7 @@ export function FeaturesDetailsAndWorkflow() {
                     <Check className="w-4 h-4 text-[#059669] mt-0.5 shrink-0" />
                     <span>
                       <strong className="text-[#0f172a]">Software &amp; Full-Stack Engineers:</strong>{" "}
-                      Quick React, Node.js, TypeScript, database indexing, and debugging clarity.
+                      Quick frontend, backend, API architecture, database indexing, and debugging clarity.
                     </span>
                   </li>
                   <li className="flex items-start gap-2.5">
@@ -615,15 +615,15 @@ export function FeaturesDetailsAndWorkflow() {
                   <li className="flex items-start gap-2.5">
                     <Lock className="w-4 h-4 text-[#7c3aed] mt-0.5 shrink-0" />
                     <span>
-                      <strong className="text-[#0f172a]">Argon2id + Rotating Session Cookies:</strong>{" "}
-                      Accounts are secured with Argon2id hashing and HTTP-only refresh token rotation.
+                      <strong className="text-[#0f172a]">Protected Account Sessions:</strong>{" "}
+                      Accounts are safeguarded with encrypted credentials and HTTP-only session token rotation.
                     </span>
                   </li>
                   <li className="flex items-start gap-2.5">
                     <EyeOff className="w-4 h-4 text-[#e11d48] mt-0.5 shrink-0" />
                     <span>
                       <strong className="text-[#0f172a]">User-Scoped Persistence:</strong>{" "}
-                      Your resume context, interview chats, and revision bookmarks stay isolated to your authenticated MongoDB account.
+                      Your resume context, interview chats, and revision bookmarks stay isolated to your private account.
                     </span>
                   </li>
                 </ul>
@@ -685,7 +685,7 @@ export function FeaturesDetailsAndWorkflow() {
               <span aria-hidden="true" className="hidden sm:inline text-[#cbd5e1]">
                 ·
               </span>
-              <span>TLS 1.3 + Argon2id Verified Auth</span>
+              <span>TLS 1.3 Verified Auth</span>
               <span aria-hidden="true" className="hidden sm:inline text-[#cbd5e1]">
                 ·
               </span>

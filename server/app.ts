@@ -22,6 +22,7 @@ import { adminRouter } from "./routes/admin.routes";
 import { paymentsRouter } from "./routes/payments.routes";
 import { profileRouter } from "./routes/profile.routes";
 import { usageTimerRouter } from "./routes/usage-timer.routes";
+import { reviewsRouter } from "./routes/reviews.routes";
 
 export function createApiApp(): Express {
   const app = express();
@@ -61,6 +62,7 @@ export function createApiApp(): Express {
   app.use("/api/admin", adminRouter);
   app.use("/api/profile", profileRouter);
   app.use("/api/usage-timer", usageTimerRouter);
+  app.use("/api/reviews", reviewsRouter);
   app.use("/api", paymentsRouter);
   app.use("/api", aiRouter);
   app.use("/api", healthRouter);

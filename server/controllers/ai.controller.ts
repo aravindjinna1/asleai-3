@@ -5,6 +5,7 @@ import {
   DIRECT_VISION_PROVIDERS,
   buildHistoryDisplayText,
   buildQuickRoundIdentityResponse,
+  composeScreenImageAndOcrPrompt,
   formatTextAttachmentsBlock,
   getFallbackProviderOrder,
   isDirectIdentityQuestion,
@@ -21,9 +22,9 @@ import { assertUsageTimerAllowsAi } from "../db/usage-timer.repo";
 import {
   BridgeGateError,
   buildFinalPrompt,
-  buildPromptWithOptionalImageOcr,
   captureScreenshotForOcr,
   executeBrowserBridgeTurn,
+  extractCombinedImageOcrText,
   formatApiError,
   getBridgeRuntimeStatus,
   getBrowserBridgeFailureMessage,
@@ -38,7 +39,7 @@ import {
   setBridgeBusy,
   setOcrBusy
 } from "../services/ai-providers.service";
-import { extractTextFromImageBuffer } from "../services/ocr.service";
+import { extractTextFromImageBuffer, prewarmOcrWorker } from "../services/ocr.service";
 import { getSpeechEngineInfo, transcribePcm16 } from "../services/speech.service";
 import { BadRequestError, TooManyRequestsError } from "../utils/errors";
 import { logger } from "../utils/logger";
@@ -75,6 +76,7 @@ export async function prewarmBridgeController(req: Request, res: Response): Prom
     if (savedTpl?.preferredBrowser) requestedBrowser = savedTpl.preferredBrowser;
   }
 
+  void prewarmOcrWorker().catch(() => {});
   const status = await prewarmBrowserBridge(providerKey, requestedBrowser, sessionKey);
   res.json({ ok: true, status });
 }
@@ -281,6 +283,18 @@ export async function chatStreamController(req: Request, res: Response): Promise
   const providerKey: ProviderId = rawProvider;
   const provider = PROVIDER_CATALOG[providerKey];
 
+  const textFilesBlock = formatTextAttachmentsBlock(textAttachments);
+  const basePromptWithFiles = textFilesBlock ? `${rawQuestion}\n\n${textFilesBlock}` : rawQuestion;
+  const alreadyHasScreenContext =
+    basePromptWithFiles.includes("[SYSTEM INSTRUCTION FOR SCREEN CONTENT]") ||
+    basePromptWithFiles.includes("--- EXTRACTED SCREEN CONTENT ---");
+
+  // Start OCR extraction immediately in parallel with DB lookups and browser preparation
+  const eagerOcrPromise =
+    imageAttachments.length > 0 && !alreadyHasScreenContext
+      ? extractCombinedImageOcrText(imageAttachments, { timeoutMs: 10000 }).catch(() => "")
+      : Promise.resolve("");
+
   const [savedTpl, existingChat] = await Promise.all([
     getUserTemplateSettingsRepo(req.user!.userId).catch(() => ({}) as Record<string, unknown>),
     requestedChatId
@@ -323,9 +337,6 @@ export async function chatStreamController(req: Request, res: Response): Promise
     body.browser !== undefined ? body.browser : savedTpl.preferredBrowser
   );
 
-  const textFilesBlock = formatTextAttachmentsBlock(textAttachments);
-  const basePromptWithFiles = textFilesBlock ? `${rawQuestion}\n\n${textFilesBlock}` : rawQuestion;
-
   const promptOptions = {
     interviewMode: useInterviewMode,
     customTemplate:
@@ -340,15 +351,23 @@ export async function chatStreamController(req: Request, res: Response): Promise
   };
 
   const questionForVision = buildFinalPrompt(basePromptWithFiles, promptOptions);
-  let cachedOcrQuestion: string | null = null;
-  const getQuestionWithOcr = async (): Promise<string> => {
-    if (cachedOcrQuestion !== null) return cachedOcrQuestion;
-    cachedOcrQuestion = await buildPromptWithOptionalImageOcr(
-      basePromptWithFiles,
-      imageAttachments,
-      promptOptions
-    );
-    return cachedOcrQuestion;
+  const cachedOcrPrompts = new Map<boolean, string>();
+  const getQuestionWithOcr = async (imageUploaded = false): Promise<string> => {
+    const cached = cachedOcrPrompts.get(imageUploaded);
+    if (cached !== undefined) return cached;
+    const extractedText = await eagerOcrPromise;
+    const combinedRaw =
+      imageAttachments.length > 0
+        ? composeScreenImageAndOcrPrompt(
+            basePromptWithFiles,
+            extractedText,
+            imageAttachments.map((a) => a.name),
+            { imageUploaded }
+          )
+        : basePromptWithFiles;
+    const built = buildFinalPrompt(combinedRaw, promptOptions);
+    cachedOcrPrompts.set(imageUploaded, built);
+    return built;
   };
 
   const historyText = buildHistoryDisplayText(rawQuestion, attachmentNames);
@@ -451,8 +470,8 @@ export async function chatStreamController(req: Request, res: Response): Promise
       try {
         const supportsNativeVision = DIRECT_VISION_PROVIDERS.has(candKey);
         const promptToSend =
-          imageAttachments.length > 0 && !supportsNativeVision
-            ? await getQuestionWithOcr()
+          imageAttachments.length > 0
+            ? await getQuestionWithOcr(supportsNativeVision)
             : questionForVision;
         const imagesToSend = supportsNativeVision ? imageAttachments : [];
         const fullText = await runDirectApiProvider(
@@ -643,6 +662,17 @@ export async function chatNonStreamController(req: Request, res: Response): Prom
   const providerKey: ProviderId = rawProvider;
   const provider = PROVIDER_CATALOG[providerKey];
 
+  const textFilesBlock = formatTextAttachmentsBlock(textAttachments);
+  const basePromptWithFiles = textFilesBlock ? `${rawQuestion}\n\n${textFilesBlock}` : rawQuestion;
+  const alreadyHasScreenContext =
+    basePromptWithFiles.includes("[SYSTEM INSTRUCTION FOR SCREEN CONTENT]") ||
+    basePromptWithFiles.includes("--- EXTRACTED SCREEN CONTENT ---");
+
+  const eagerOcrPromise =
+    imageAttachments.length > 0 && !alreadyHasScreenContext
+      ? extractCombinedImageOcrText(imageAttachments, { timeoutMs: 10000 }).catch(() => "")
+      : Promise.resolve("");
+
   const [savedTpl, existingChat] = await Promise.all([
     getUserTemplateSettingsRepo(req.user!.userId).catch(() => ({}) as Record<string, unknown>),
     requestedChatId
@@ -664,8 +694,6 @@ export async function chatNonStreamController(req: Request, res: Response): Prom
     jobDescription: reqProfile.jobDescription ?? (savedTpl.jobDescription as string) ?? ""
   };
 
-  const textFilesBlock = formatTextAttachmentsBlock(textAttachments);
-  const basePromptWithFiles = textFilesBlock ? `${rawQuestion}\n\n${textFilesBlock}` : rawQuestion;
   const promptOptions = {
     interviewMode:
       body.interviewMode !== undefined ? body.interviewMode !== false : savedTpl.interviewMode !== false,
@@ -689,10 +717,25 @@ export async function chatNonStreamController(req: Request, res: Response): Prom
 
   const directApiMode = body.directApiMode === true;
   const supportsNativeVision = directApiMode && DIRECT_VISION_PROVIDERS.has(providerKey);
-  const question =
-    imageAttachments.length > 0 && !supportsNativeVision
-      ? await buildPromptWithOptionalImageOcr(basePromptWithFiles, imageAttachments, promptOptions)
-      : buildFinalPrompt(basePromptWithFiles, promptOptions);
+  const questionForVision = buildFinalPrompt(basePromptWithFiles, promptOptions);
+  const cachedOcrPrompts = new Map<boolean, string>();
+  const getQuestionWithOcr = async (imageUploaded = false): Promise<string> => {
+    const cached = cachedOcrPrompts.get(imageUploaded);
+    if (cached !== undefined) return cached;
+    const extractedText = await eagerOcrPromise;
+    const combinedRaw =
+      imageAttachments.length > 0
+        ? composeScreenImageAndOcrPrompt(
+            basePromptWithFiles,
+            extractedText,
+            imageAttachments.map((a) => a.name),
+            { imageUploaded }
+          )
+        : basePromptWithFiles;
+    const built = buildFinalPrompt(combinedRaw, promptOptions);
+    cachedOcrPrompts.set(imageUploaded, built);
+    return built;
+  };
 
   const savedUser = await appendChatMessageRepo({
     userId: req.user!.userId,
@@ -744,10 +787,12 @@ export async function chatNonStreamController(req: Request, res: Response): Prom
         `No API key saved for ${provider.name}. Add your own ${provider.name} API key in Direct API settings, or turn OFF Direct API Mode for Browser Bridge.`
       );
     }
+    const promptToSend =
+      imageAttachments.length > 0 ? await getQuestionWithOcr(supportsNativeVision) : questionForVision;
     fullAnswer = await runDirectApiProvider(
       providerKey,
       customKey,
-      question,
+      promptToSend,
       mockRes,
       supportsNativeVision ? imageAttachments : []
     );
@@ -774,10 +819,10 @@ export async function chatNonStreamController(req: Request, res: Response): Prom
         try {
           fullAnswer = await executeBrowserBridgeTurn(
             candKey,
-            question,
+            questionForVision,
             mockRes,
             imageAttachments,
-            null,
+            getQuestionWithOcr,
             undefined,
             requestedBrowser,
             sessionKey

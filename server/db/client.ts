@@ -159,7 +159,8 @@ function createLocalDbFallback(): DbLike {
     product_config: [],
     admin_activity: [],
     desktop_releases: [],
-    user_usage: []
+    user_usage: [],
+    reviews: []
   };
 
   if (fs.existsSync(LOCAL_FALLBACK_FILE)) {
@@ -447,7 +448,9 @@ async function ensureAtlasIndexes(db: Db): Promise<void> {
     db.collection("admin_activity").createIndex({ createdAt: -1 }),
     db.collection("desktop_releases").createIndex({ version: 1, channel: 1 }, { unique: true }),
     db.collection("desktop_releases").createIndex({ isLatest: 1, createdAt: -1 }),
-    db.collection("user_usage").createIndex({ userId: 1 }, { unique: true })
+    db.collection("user_usage").createIndex({ userId: 1 }, { unique: true }),
+    db.collection("reviews").createIndex({ createdAt: -1 }),
+    db.collection("reviews").createIndex({ status: 1, createdAt: -1 })
   ]);
 }
 
@@ -560,7 +563,8 @@ export async function getCollections() {
     productConfig: db.collection("product_config"),
     adminActivity: db.collection("admin_activity"),
     desktopReleases: db.collection("desktop_releases"),
-    userUsage: db.collection("user_usage")
+    userUsage: db.collection("user_usage"),
+    reviews: db.collection("reviews")
   };
 }
 

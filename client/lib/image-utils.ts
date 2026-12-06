@@ -1,4 +1,4 @@
-export function downscaleImageDataUrl(dataUrl: string, maxDim = 1800): Promise<string> {
+export function downscaleImageDataUrl(dataUrl: string, maxDim = 1440): Promise<string> {
   return new Promise((resolve) => {
     const img = new Image();
     img.onload = () => {
@@ -35,7 +35,7 @@ export async function imageFileOrBlobToPngDataUrl(blob: Blob): Promise<string> {
       img.onerror = () => reject(new Error("Could not decode image."));
       img.src = bitmapUrl;
     });
-    const maxDim = 1800;
+    const maxDim = 1440;
     const natW = img.naturalWidth || img.width;
     const natH = img.naturalHeight || img.height;
     const scale = natW > maxDim || natH > maxDim ? Math.min(maxDim / natW, maxDim / natH) : 1;
