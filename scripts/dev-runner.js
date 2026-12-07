@@ -112,6 +112,7 @@ function repairElectronInstallation() {
   console.log("Repairing Electron desktop binary for this OS...");
   const repairEnv = { ...process.env, force_no_cache: "true" };
   delete repairEnv.ELECTRON_RUN_AS_NODE;
+  delete repairEnv.ELECTRON_OVERRIDE_DIST_PATH;
 
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [installScript], {
@@ -262,19 +263,19 @@ async function main() {
         ? [".", "--disable-gpu", "--in-process-gpu", "--disable-gpu-sandbox"]
         : ["."];
     while (!shuttingDown) {
-      electronProcess = spawn(
-        electronPath,
-        electronArgs,
-        {
-          cwd: ROOT_DIR,
-          env: electronEnv,
-          stdio: "inherit",
-          windowsHide: false
-        }
-      );
-
       let result;
       try {
+        electronProcess = spawn(
+          electronPath,
+          electronArgs,
+          {
+            cwd: ROOT_DIR,
+            env: electronEnv,
+            stdio: "inherit",
+            windowsHide: false
+          }
+        );
+
         result = await new Promise((resolve, reject) => {
           electronProcess.once("error", reject);
           electronProcess.once("exit", (code, signal) => resolve({ code, signal }));
