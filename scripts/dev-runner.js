@@ -3,6 +3,13 @@ const path = require("path");
 const { spawn } = require("child_process");
 const fs = require("fs");
 
+const {
+  validateElectronBinary,
+  resolveFreshElectronPath,
+  isRetryableElectronSpawnError,
+  formatElectronLaunchHelp
+} = require("./dev-runner-helpers");
+
 const ROOT_DIR = path.resolve(__dirname, "..");
 
 require("dotenv").config({ path: path.join(ROOT_DIR, ".env") });
@@ -74,6 +81,54 @@ function waitForServerExit() {
         requestedExitCode = code || 1;
       }
       resolve();
+    });
+  });
+}
+
+async function keepWebServerAlive() {
+  if (serverProcess && serverProcess.exitCode === null) {
+    await waitForServerExit();
+    return;
+  }
+  while (!shuttingDown && (await serverIsReady())) {
+    await sleep(1500);
+  }
+}
+
+function repairElectronInstallation() {
+  const electronPkgDir = path.join(ROOT_DIR, "node_modules", "electron");
+  const installScript = path.join(electronPkgDir, "install.js");
+  if (!fs.existsSync(installScript)) {
+    return Promise.resolve({ ok: false, reason: "Electron installer script is missing." });
+  }
+
+  try {
+    fs.rmSync(path.join(electronPkgDir, "dist"), { recursive: true, force: true });
+    fs.rmSync(path.join(electronPkgDir, "path.txt"), { force: true });
+  } catch {
+    // Best-effort cleanup before reinstall
+  }
+
+  console.log("Repairing Electron desktop binary for this OS...");
+  const repairEnv = { ...process.env, force_no_cache: "true" };
+  delete repairEnv.ELECTRON_RUN_AS_NODE;
+
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [installScript], {
+      cwd: electronPkgDir,
+      env: repairEnv,
+      stdio: "inherit",
+      windowsHide: true
+    });
+    child.once("error", (err) => {
+      resolve({ ok: false, reason: err?.message || "Electron reinstall failed." });
+    });
+    child.once("exit", (code) => {
+      if (code === 0) {
+        resolve({ ok: true });
+      } else {
+        resolve({ ok: false, reason: `Electron installer exited with code ${code}.` });
+      }
     });
   });
 }
@@ -172,24 +227,32 @@ async function main() {
       return;
     }
 
-    let electronPath = "";
-    try {
-      electronPath = require("electron");
-    } catch {
-      electronPath = "";
-    }
+    let electronPath = resolveFreshElectronPath(ROOT_DIR);
+    let repairedOnce = false;
+    let binaryCheck = validateElectronBinary(electronPath, process.platform);
 
-    if (typeof electronPath !== "string" || !fs.existsSync(electronPath)) {
-      if (ownsServer) {
-        console.log(
-          `Electron binary unavailable; keeping web server running at http://127.0.0.1:${port}.`
-        );
-        await waitForServerExit();
-        return;
+    if (!binaryCheck.ok && fs.existsSync(path.join(ROOT_DIR, "node_modules", "electron", "install.js"))) {
+      console.warn(binaryCheck.reason);
+      repairedOnce = true;
+      const repair = await repairElectronInstallation();
+      if (repair.ok) {
+        electronPath = resolveFreshElectronPath(ROOT_DIR);
+        binaryCheck = validateElectronBinary(electronPath, process.platform);
+      } else {
+        console.warn(repair.reason);
       }
-      throw new Error("Electron is not installed. Run npm install, then try npm run dev again.");
     }
 
+    if (!binaryCheck.ok) {
+      console.warn(binaryCheck.reason);
+      console.warn(
+        `Keeping web server running at http://127.0.0.1:${port}. Open it in your browser, or run "npm install" to restore Electron.`
+      );
+      await keepWebServerAlive();
+      return;
+    }
+
+    electronPath = binaryCheck.path;
     const electronEnv = { ...process.env };
     delete electronEnv.ELECTRON_RUN_AS_NODE;
     console.log("Opening Quick Round AI desktop window...");
@@ -210,10 +273,35 @@ async function main() {
         }
       );
 
-      const result = await new Promise((resolve, reject) => {
-        electronProcess.once("error", reject);
-        electronProcess.once("exit", (code, signal) => resolve({ code, signal }));
-      });
+      let result;
+      try {
+        result = await new Promise((resolve, reject) => {
+          electronProcess.once("error", reject);
+          electronProcess.once("exit", (code, signal) => resolve({ code, signal }));
+        });
+      } catch (spawnError) {
+        if (!repairedOnce && isRetryableElectronSpawnError(spawnError)) {
+          repairedOnce = true;
+          console.warn(
+            `Electron launch failed (${spawnError?.code || spawnError?.message}). Attempting clean Electron binary repair...`
+          );
+          const repair = await repairElectronInstallation();
+          if (repair.ok) {
+            const refreshedPath = resolveFreshElectronPath(ROOT_DIR);
+            const refreshedCheck = validateElectronBinary(refreshedPath, process.platform);
+            if (refreshedCheck.ok) {
+              electronPath = refreshedCheck.path;
+              console.log("Retrying Quick Round AI desktop window...");
+              continue;
+            }
+          }
+        }
+
+        console.error(formatElectronLaunchHelp(spawnError, electronPath, process.platform));
+        console.warn(`Web app remains available at http://127.0.0.1:${port}.`);
+        await keepWebServerAlive();
+        break;
+      }
 
       if (shuttingDown) break;
       if (result.code === 42 && !result.signal) {

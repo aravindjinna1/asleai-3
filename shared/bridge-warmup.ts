@@ -12,6 +12,24 @@ export function shouldRunHeadlessBridge(
   return true;
 }
 
+export function doesBridgeModeConflictWithHeadless(
+  connectionMode: string | null | undefined,
+  wantHeadless: boolean
+): boolean {
+  if (!connectionMode || connectionMode === "cdp") return false;
+  const isCurrentlyHeadless =
+    connectionMode === "background-headless" ||
+    connectionMode === "cloud-headless" ||
+    connectionMode === "cloud-fallback";
+  const isCurrentlyVisible =
+    connectionMode === "default-profile" ||
+    connectionMode === "desktop-custom" ||
+    connectionMode === "bridge-profile";
+  if (wantHeadless && isCurrentlyVisible) return true;
+  if (!wantHeadless && isCurrentlyHeadless) return true;
+  return false;
+}
+
 export function resolveBridgeSessionKey(opts?: {
   userId?: string | null;
   assistantSessionId?: string | null;

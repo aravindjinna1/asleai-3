@@ -37,12 +37,13 @@ import type {
 } from "../../shared/types";
 import { enrichScreenPrompt, extractTextFromImageBuffer } from "./ocr.service";
 import { logger } from "../utils/logger";
+import { getAiBridgeHeadless } from "../config/env";
 import {
   DEFAULT_BRIDGE_SESSION_KEY,
   MAX_ACTIVE_BRIDGE_SESSIONS,
+  doesBridgeModeConflictWithHeadless,
   isPrewarmedPageFresh,
-  pickIdleSessionKeyToEvict,
-  shouldRunHeadlessBridge
+  pickIdleSessionKeyToEvict
 } from "../../shared/bridge-warmup";
 
 export class BridgeGateError extends Error {
@@ -189,7 +190,7 @@ export function getBridgeRuntimeStatus(
     browserId: activeBrowserId,
     browserName: activeBrowserName || BROWSER_CATALOG[activeBrowserId].name,
     connectionMode: browserConnectionMode,
-    environment: isHeadlessCloudEnv() || shouldRunHeadlessBridge() ? "cloud-headless" : "local-desktop",
+    environment: isHeadlessCloudEnv() || getAiBridgeHeadless() ? "cloud-headless" : "local-desktop",
     activeProvider: session?.activeProviderId ?? null,
     warmedProviders,
     busy: Boolean(session?.busy),
@@ -691,7 +692,7 @@ async function launchSingleBrowserBackend(
 ): Promise<boolean> {
   const { chromium, firefox, webkit } = await import("playwright");
   const meta = BROWSER_CATALOG[targetBrowser];
-  const headlessBg = isHeadlessCloudEnv() || shouldRunHeadlessBridge();
+  const headlessBg = isHeadlessCloudEnv() || getAiBridgeHeadless();
   const profileMode = (process.env.AI_BRIDGE_PROFILE_MODE || "persistent").trim().toLowerCase();
   const explicitCdpUrl = process.env.AI_BRIDGE_CDP_URL?.trim();
 
@@ -975,10 +976,15 @@ async function launchBrowserBackend(targetBrowser: BrowserId): Promise<void> {
 }
 
 async function ensureBrowserBackendLocked(targetBrowser: BrowserId): Promise<void> {
-  if (sharedPersistentContext && activeBrowserId === targetBrowser) return;
-  if (browser && browser.isConnected() && activeBrowserId === targetBrowser) return;
+  const wantHeadless = isHeadlessCloudEnv() || getAiBridgeHeadless();
+  const modeConflict = doesBridgeModeConflictWithHeadless(browserConnectionMode, wantHeadless);
 
-  if ((browser || sharedPersistentContext) && activeBrowserId !== targetBrowser) {
+  if (!modeConflict) {
+    if (sharedPersistentContext && activeBrowserId === targetBrowser) return;
+    if (browser && browser.isConnected() && activeBrowserId === targetBrowser) return;
+  }
+
+  if ((browser || sharedPersistentContext) && (activeBrowserId !== targetBrowser || modeConflict)) {
     await closeBrowserBridge();
   }
 
@@ -1226,7 +1232,7 @@ async function getProviderPageLocked(
   const provider = PROVIDER_CATALOG[providerKey];
   const selectors = PROVIDER_SELECTORS[providerKey];
   const session = getOrCreateSession(sessionKey);
-  const silentBg = isHeadlessCloudEnv() || shouldRunHeadlessBridge();
+  const silentBg = isHeadlessCloudEnv() || getAiBridgeHeadless();
 
   session.lastError = null;
   const activeContext = await ensureSessionContext(session, targetBrowser);

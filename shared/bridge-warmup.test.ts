@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   DEFAULT_BRIDGE_SESSION_KEY,
+  doesBridgeModeConflictWithHeadless,
   isPrewarmedPageFresh,
   pickIdleSessionKeyToEvict,
   resolveBridgeSessionKey,
@@ -12,7 +13,20 @@ test("shouldRunHeadlessBridge defaults to silent background headless unless expl
   assert.equal(shouldRunHeadlessBridge({}), true);
   assert.equal(shouldRunHeadlessBridge({ AI_BRIDGE_HEADLESS: "true" }), true);
   assert.equal(shouldRunHeadlessBridge({ AI_BRIDGE_HEADLESS: "false" }), false);
+  assert.equal(shouldRunHeadlessBridge({ AI_BRIDGE_HEADLESS: "FALSE" }), false);
   assert.equal(shouldRunHeadlessBridge({ AI_BRIDGE_HEADLESS: "0" }), false);
+  assert.equal(shouldRunHeadlessBridge({ AI_BRIDGE_HEADLESS: "no" }), false);
+});
+
+test("doesBridgeModeConflictWithHeadless detects switching between visible and background browser modes", () => {
+  assert.equal(doesBridgeModeConflictWithHeadless("background-headless", false), true);
+  assert.equal(doesBridgeModeConflictWithHeadless("background-headless", true), false);
+  assert.equal(doesBridgeModeConflictWithHeadless("bridge-profile", true), true);
+  assert.equal(doesBridgeModeConflictWithHeadless("default-profile", true), true);
+  assert.equal(doesBridgeModeConflictWithHeadless("default-profile", false), false);
+  assert.equal(doesBridgeModeConflictWithHeadless("cdp", true), false);
+  assert.equal(doesBridgeModeConflictWithHeadless("cdp", false), false);
+  assert.equal(doesBridgeModeConflictWithHeadless(null, false), false);
 });
 
 test("resolveBridgeSessionKey scopes workspace users and main-chat visitors cleanly", () => {

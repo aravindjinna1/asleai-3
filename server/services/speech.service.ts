@@ -9,6 +9,11 @@ import {
 } from "../../shared/listen-transcript";
 import type { LocalSpeechEngineId, SpeechEngineInfo } from "../../shared/types";
 import { logger } from "../utils/logger";
+import {
+  findSherpaNativePackageDir,
+  isMissingNativeSpeechAddonError,
+  prependDirToPathEnv
+} from "./speech.helpers";
 
 const SPEECH_CACHE_DIR = path.join(os.tmpdir(), "ai-bridge-speech");
 const TRANSFORMERS_CACHE_DIR = path.join(SPEECH_CACHE_DIR, "transformers");
@@ -183,9 +188,28 @@ async function ensureFileDownloaded(url: string, destPath: string): Promise<void
   }
 }
 
+function ensureSherpaNativeLibraryPath(): void {
+  if (process.platform !== "win32") return;
+  const searchRoots = [process.cwd()];
+  try {
+    if (typeof require === "function") {
+      searchRoots.unshift(path.dirname(path.dirname(require.resolve("sherpa-onnx-node/package.json"))));
+    }
+  } catch {
+    // Ignore if sherpa-onnx-node is unresolved
+  }
+  const nativeDir = findSherpaNativePackageDir(searchRoots, process.platform, process.arch);
+  if (!nativeDir) return;
+  process.env.PATH = prependDirToPathEnv(process.env.PATH, nativeDir);
+  if (typeof process.env.Path === "string") {
+    process.env.Path = prependDirToPathEnv(process.env.Path, nativeDir);
+  }
+}
+
 async function loadSherpaOnnx(): Promise<{
   OnlineRecognizer: new (cfg: Record<string, unknown>) => OnlineRecognizerLike;
 }> {
+  ensureSherpaNativeLibraryPath();
   if (typeof require === "function") {
     return require("sherpa-onnx-node") as {
       OnlineRecognizer: new (cfg: Record<string, unknown>) => OnlineRecognizerLike;
@@ -210,6 +234,8 @@ async function getStreamingRecognizer(): Promise<OnlineRecognizerLike> {
     ensureDir(ZIPFORMER_CACHE_DIR);
     streamingRecognizerPromise = (async () => {
       try {
+        const sherpa = await loadSherpaOnnx();
+
         const encoderPath = path.join(ZIPFORMER_CACHE_DIR, ZIPFORMER_FILES.encoder);
         const decoderPath = path.join(ZIPFORMER_CACHE_DIR, ZIPFORMER_FILES.decoder);
         const joinerPath = path.join(ZIPFORMER_CACHE_DIR, ZIPFORMER_FILES.joiner);
@@ -221,8 +247,6 @@ async function getStreamingRecognizer(): Promise<OnlineRecognizerLike> {
           ensureFileDownloaded(`${ZIPFORMER_BASE_URL}/${ZIPFORMER_FILES.joiner}`, joinerPath),
           ensureFileDownloaded(`${ZIPFORMER_BASE_URL}/${ZIPFORMER_FILES.tokens}`, tokensPath)
         ]);
-
-        const sherpa = await loadSherpaOnnx();
 
         const recognizer = new sherpa.OnlineRecognizer({
           featConfig: { sampleRate: 16000, featureDim: 80 },
@@ -295,12 +319,23 @@ export async function getAsrPipeline(): Promise<ActiveAsrPipeline> {
 
 export function warmUpLocalWhisper(): void {
   Promise.allSettled([getStreamingRecognizer(), getAsrPipeline()]).then((results) => {
-    for (const res of results) {
-      if (res.status === "rejected") {
+    const [streamingRes, asrRes] = results;
+    if (streamingRes.status === "rejected") {
+      if (isMissingNativeSpeechAddonError(streamingRes.reason)) {
+        logger.info("Streaming Zipformer native addon unavailable; using local Moonshine/Whisper ASR.");
+      } else {
         logger.warn("Local speech warm-up deferred", {
-          error: res.reason instanceof Error ? res.reason.message : String(res.reason)
+          error:
+            streamingRes.reason instanceof Error
+              ? streamingRes.reason.message
+              : String(streamingRes.reason)
         });
       }
+    }
+    if (asrRes.status === "rejected") {
+      logger.warn("Local speech warm-up deferred", {
+        error: asrRes.reason instanceof Error ? asrRes.reason.message : String(asrRes.reason)
+      });
     }
   });
 }

@@ -6,6 +6,7 @@ import {
   resolveRazorpayCredentialsFromSources,
   type ResolvedRazorpayCredentials
 } from "../services/razorpay.helpers";
+import { shouldRunHeadlessBridge } from "../../shared/bridge-warmup";
 
 export interface FirebaseClientConfig {
   apiKey: string;
@@ -39,6 +40,7 @@ export interface AppConfig {
   aiBridgeBrowser: string;
   aiBridgeCdpUrl: string;
   aiBridgeProfileMode: string;
+  aiBridgeHeadless: boolean;
   corsOrigin: string;
   firebase: FirebaseClientConfig;
   razorpay: RazorpayConfig;
@@ -74,6 +76,21 @@ export function getRazorpayCredentials(): RazorpayConfig {
   return { keyId, keySecret };
 }
 
+export function getAiBridgeHeadless(): boolean {
+  const nodeEnv = process.env.NODE_ENV;
+  if (nodeEnv === "production" || nodeEnv === "test") {
+    return shouldRunHeadlessBridge(process.env);
+  }
+  const overrides = readDotenvOverrides();
+  const mergedEnv: Record<string, string | undefined> = {
+    ...process.env,
+    ...(overrides.AI_BRIDGE_HEADLESS !== undefined
+      ? { AI_BRIDGE_HEADLESS: overrides.AI_BRIDGE_HEADLESS }
+      : {})
+  };
+  return shouldRunHeadlessBridge(mergedEnv);
+}
+
 export function getConfig(): AppConfig {
   if (cachedConfig) return cachedConfig;
 
@@ -107,6 +124,7 @@ export function getConfig(): AppConfig {
     aiBridgeBrowser: process.env.AI_BRIDGE_BROWSER?.trim().toLowerCase() || "",
     aiBridgeCdpUrl: process.env.AI_BRIDGE_CDP_URL?.trim() || "",
     aiBridgeProfileMode: (process.env.AI_BRIDGE_PROFILE_MODE || "persistent").trim().toLowerCase(),
+    aiBridgeHeadless: getAiBridgeHeadless(),
     corsOrigin: process.env.CORS_ORIGIN?.trim() || "",
     firebase: {
       apiKey: (
