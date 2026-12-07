@@ -35,6 +35,7 @@ const {
 const {
   GLOBAL_SHORTCUT_BINDINGS,
   SQUARE_WORKSPACE_WINDOW_SIZE,
+  RESTORE_FLOATER_SIZE,
   resolveBeforeInputShortcut,
   shouldSkipShortcutDispatch,
   getInitialRevealPlan,
@@ -44,6 +45,9 @@ const {
   computeSquareWorkspaceBounds,
   computeMovedBounds,
   buildStealthBrowserWindowOptions,
+  buildDefaultRestoreFloaterBounds,
+  computeDraggedFloaterBounds,
+  buildRestoreFloaterWindowOptions,
   parseNativeWindowHandle,
   buildWin32ToolWindowScript
 } = require("./electron-shortcuts");
@@ -78,9 +82,16 @@ const serverUrl = runtimeConfig.localDevOrigin;
 const serverHealthUrl = `http://127.0.0.1:${serverPort}/api/health`;
 const LOADING_HTML_PATH = path.join(__dirname, "assets", "loading.html");
 const OFFLINE_HTML_PATH = path.join(__dirname, "assets", "offline.html");
+const RESTORE_FLOATER_HTML_PATH = path.join(__dirname, "assets", "restore-floater.html");
+const RESTORE_FLOATER_PRELOAD_PATH = path.join(__dirname, "assets", "restore-floater-preload.js");
 
 let serverProcess = null;
 let mainWin = null;
+let restoreFloaterWin = null;
+let restoreFloaterReadyPromise = null;
+let restoreFloaterBounds = null;
+let floaterDragStartBounds = null;
+let isAppQuitting = false;
 let captureInProgress = false;
 let stealthHidden = false;
 let userAlwaysOnTop = true;
@@ -90,8 +101,7 @@ let workspaceUiActive = false;
 let isSquareWorkspaceMode = false;
 let normalBounds = { width: 900, height: 550 };
 let lastShortcutDispatch = { action: "", at: 0 };
-let win32ToolWindowPromise = null;
-let queuedWin32ToolWindowOptions = null;
+const win32ToolWindowState = new WeakMap();
 let activityState = { ...DEFAULT_ACTIVITY_STATE };
 let baselineFrontendFingerprint = null;
 let pendingFrontendReload = false;
@@ -136,14 +146,19 @@ function enforceWin32ToolWindowStyle(win, options = {}) {
     alwaysOnTop: options.alwaysOnTop !== undefined ? Boolean(options.alwaysOnTop) : userAlwaysOnTop,
     ensureVisible: Boolean(options.ensureVisible)
   };
-  if (win32ToolWindowPromise) {
-    queuedWin32ToolWindowOptions = {
-      alwaysOnTop: normalized.alwaysOnTop,
-      ensureVisible: Boolean(queuedWin32ToolWindowOptions?.ensureVisible || normalized.ensureVisible)
-    };
-    return win32ToolWindowPromise;
+  let state = win32ToolWindowState.get(win);
+  if (!state) {
+    state = { promise: null, queued: null };
+    win32ToolWindowState.set(win, state);
   }
-  win32ToolWindowPromise = new Promise((resolve) => {
+  if (state.promise) {
+    state.queued = {
+      alwaysOnTop: normalized.alwaysOnTop,
+      ensureVisible: Boolean(state.queued?.ensureVisible || normalized.ensureVisible)
+    };
+    return state.promise;
+  }
+  state.promise = new Promise((resolve) => {
     try {
       const hwnd = parseNativeWindowHandle(win.getNativeWindowHandle());
       const script = buildWin32ToolWindowScript(hwnd, normalized);
@@ -176,14 +191,14 @@ function enforceWin32ToolWindowStyle(win, options = {}) {
       resolve(false);
     }
   }).finally(() => {
-    win32ToolWindowPromise = null;
-    const nextOptions = queuedWin32ToolWindowOptions;
-    queuedWin32ToolWindowOptions = null;
+    state.promise = null;
+    const nextOptions = state.queued;
+    state.queued = null;
     if (nextOptions && win && !win.isDestroyed()) {
       void enforceWin32ToolWindowStyle(win, nextOptions);
     }
   });
-  return win32ToolWindowPromise;
+  return state.promise;
 }
 
 function applyStealthWindowProperties(win) {
@@ -270,6 +285,9 @@ function sleep(ms) {
 }
 
 async function waitForWindowHidden(win) {
+  if (!stealthHidden) {
+    hideRestoreFloater();
+  }
   if (!win || win.isDestroyed()) return;
   if (!win.isVisible()) {
     await sleep(75);
@@ -582,6 +600,11 @@ ipcMain.handle("ai-bridge:set-content-protection", (event, flag) => {
   const win = BrowserWindow.fromWebContents(event.sender) || mainWin;
   userContentProtection = Boolean(flag);
   applyStealthWindowProperties(win);
+  if (restoreFloaterWin && !restoreFloaterWin.isDestroyed()) {
+    try {
+      restoreFloaterWin.setContentProtection(userContentProtection);
+    } catch {}
+  }
   return { ok: true, contentProtection: userContentProtection };
 });
 
@@ -989,6 +1012,7 @@ function createWindow() {
   }
   win.on("closed", () => {
     disposeRemoteFrontendMonitor();
+    destroyRestoreFloater();
     mainWin = null;
     isSquareWorkspaceMode = false;
   });
@@ -1138,6 +1162,213 @@ function createWindow() {
   void loadConfiguredTargetUrl(win);
 }
 
+function getRestoreFloaterPosFilePath() {
+  try {
+    return path.join(app.getPath("userData"), "restore-floater-pos.json");
+  } catch {
+    return null;
+  }
+}
+
+function loadSavedRestoreFloaterPosition() {
+  const filePath = getRestoreFloaterPosFilePath();
+  if (!filePath) return null;
+  try {
+    if (!fs.existsSync(filePath)) return null;
+    const raw = JSON.parse(fs.readFileSync(filePath, "utf8"));
+    if (raw && Number.isFinite(Number(raw.x)) && Number.isFinite(Number(raw.y))) {
+      return {
+        x: Math.round(Number(raw.x)),
+        y: Math.round(Number(raw.y)),
+        width: RESTORE_FLOATER_SIZE.width,
+        height: RESTORE_FLOATER_SIZE.height
+      };
+    }
+  } catch {}
+  return null;
+}
+
+function saveRestoreFloaterPosition(bounds) {
+  const filePath = getRestoreFloaterPosFilePath();
+  if (!filePath || !bounds) return;
+  try {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(
+      filePath,
+      JSON.stringify({ x: Math.round(bounds.x), y: Math.round(bounds.y) }),
+      "utf8"
+    );
+  } catch {}
+}
+
+function resolveRestoreFloaterBounds() {
+  const candidate = restoreFloaterBounds || loadSavedRestoreFloaterPosition();
+  if (candidate) {
+    try {
+      const display = screen.getDisplayMatching(candidate) || screen.getPrimaryDisplay();
+      const workArea = display?.workArea || { x: 0, y: 0, width: 1280, height: 800 };
+      const clamped = clampWindowBoundsToWorkArea(
+        {
+          x: candidate.x,
+          y: candidate.y,
+          width: RESTORE_FLOATER_SIZE.width,
+          height: RESTORE_FLOATER_SIZE.height
+        },
+        workArea
+      );
+      restoreFloaterBounds = clamped;
+      return clamped;
+    } catch {}
+  }
+
+  const mainBounds = mainWin && !mainWin.isDestroyed() ? mainWin.getBounds() : null;
+  const workArea = getActiveDisplayWorkArea(mainWin);
+  const computed = buildDefaultRestoreFloaterBounds(mainBounds, workArea, RESTORE_FLOATER_SIZE);
+  restoreFloaterBounds = computed;
+  return computed;
+}
+
+function applyRestoreFloaterStealthProperties(win) {
+  if (!win || win.isDestroyed()) return;
+  hideAppFromMacDock();
+  try {
+    win.setSkipTaskbar(true);
+  } catch {}
+  try {
+    win.setMinimizable(false);
+  } catch {}
+  try {
+    win.setMaximizable(false);
+  } catch {}
+  try {
+    win.setAlwaysOnTop(true, "screen-saver");
+  } catch {
+    try {
+      win.setAlwaysOnTop(true);
+    } catch {}
+  }
+  try {
+    win.setContentProtection(userContentProtection);
+  } catch {}
+  if (process.platform === "darwin") {
+    try {
+      win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    } catch {}
+  }
+}
+
+function ensureRestoreFloaterWindow() {
+  if (isAppQuitting) return Promise.resolve(null);
+  if (restoreFloaterWin && !restoreFloaterWin.isDestroyed()) {
+    return restoreFloaterReadyPromise || Promise.resolve(restoreFloaterWin);
+  }
+
+  const initialBounds = resolveRestoreFloaterBounds();
+  const win = new BrowserWindow(
+    buildRestoreFloaterWindowOptions({
+      preloadPath: RESTORE_FLOATER_PRELOAD_PATH,
+      initialBounds
+    })
+  );
+  restoreFloaterWin = win;
+
+  if (process.platform !== "darwin") {
+    try {
+      win.setMenuBarVisibility(false);
+    } catch {}
+  }
+
+  applyRestoreFloaterStealthProperties(win);
+
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  win.webContents.on("will-navigate", (event, targetUrl) => {
+    if (!isTrustedAppUrl(targetUrl, runtimeConfig)) {
+      event.preventDefault();
+    }
+  });
+  win.webContents.on("will-redirect", (event, targetUrl) => {
+    if (!isTrustedAppUrl(targetUrl, runtimeConfig)) {
+      event.preventDefault();
+    }
+  });
+  win.webContents.on("before-input-event", (event, input) => {
+    const action = resolveBeforeInputShortcut(input, { workspaceOpacityEligible: false });
+    if (action) {
+      event.preventDefault();
+      dispatchDesktopShortcut(action);
+    }
+  });
+
+  win.on("closed", () => {
+    restoreFloaterWin = null;
+    restoreFloaterReadyPromise = null;
+    floaterDragStartBounds = null;
+  });
+
+  restoreFloaterReadyPromise = win
+    .loadFile(RESTORE_FLOATER_HTML_PATH)
+    .then(() => win)
+    .catch((err) => {
+      console.warn("Could not load restore floater asset:", err?.message || err);
+      return win;
+    });
+
+  return restoreFloaterReadyPromise;
+}
+
+async function showRestoreFloater() {
+  if (!stealthHidden || isAppQuitting || !mainWin || mainWin.isDestroyed()) return;
+  const win = await ensureRestoreFloaterWindow();
+  if (!win || win.isDestroyed() || !stealthHidden || isAppQuitting) return;
+
+  const targetBounds = resolveRestoreFloaterBounds();
+  try {
+    win.setBounds(targetBounds, false);
+  } catch {}
+
+  applyRestoreFloaterStealthProperties(win);
+  try {
+    win.setIgnoreMouseEvents(false);
+    win.setOpacity(1);
+    win.showInactive();
+    if (typeof win.moveTop === "function") {
+      win.moveTop();
+    }
+    win.setSkipTaskbar(true);
+    win.setContentProtection(userContentProtection);
+  } catch (err) {
+    console.warn("Could not reveal restore floater:", err?.message || err);
+  }
+
+  void enforceWin32ToolWindowStyle(win, { alwaysOnTop: true, ensureVisible: true });
+}
+
+function hideRestoreFloater() {
+  floaterDragStartBounds = null;
+  if (!restoreFloaterWin || restoreFloaterWin.isDestroyed()) return;
+  try {
+    restoreFloaterWin.setIgnoreMouseEvents(true);
+    restoreFloaterWin.setOpacity(0);
+    if (restoreFloaterWin.isVisible()) {
+      restoreFloaterWin.hide();
+    }
+  } catch {}
+}
+
+function destroyRestoreFloater() {
+  floaterDragStartBounds = null;
+  if (!restoreFloaterWin || restoreFloaterWin.isDestroyed()) {
+    restoreFloaterWin = null;
+    restoreFloaterReadyPromise = null;
+    return;
+  }
+  try {
+    restoreFloaterWin.destroy();
+  } catch {}
+  restoreFloaterWin = null;
+  restoreFloaterReadyPromise = null;
+}
+
 function notifyWindowVisibilityChanged(win) {
   if (!win || win.isDestroyed()) return;
   try {
@@ -1165,7 +1396,9 @@ function toggleStealthWindowVisibility(targetWin = null) {
       win.setOpacity(0);
       win.hide();
     } catch {}
+    void showRestoreFloater();
   } else {
+    hideRestoreFloater();
     showStealthWindowInactive(win, { targetOpacity: plan.opacity });
   }
   notifyWindowVisibilityChanged(win);
@@ -1283,6 +1516,61 @@ ipcMain.handle("ai-bridge:toggle-window", (event) => {
   return toggleStealthWindowVisibility(win);
 });
 
+ipcMain.handle("ai-bridge:restore-from-floater", () => {
+  const win = mainWin && !mainWin.isDestroyed() ? mainWin : null;
+  if (!win) return { ok: false, hidden: stealthHidden };
+  if (stealthHidden || !win.isVisible()) {
+    return toggleStealthWindowVisibility(win);
+  }
+  hideRestoreFloater();
+  return { ok: true, hidden: stealthHidden };
+});
+
+ipcMain.on("ai-bridge:floater-drag-start", (event) => {
+  if (!restoreFloaterWin || restoreFloaterWin.isDestroyed()) return;
+  if (event.sender !== restoreFloaterWin.webContents) return;
+  try {
+    floaterDragStartBounds = restoreFloaterWin.getBounds();
+  } catch {
+    floaterDragStartBounds = null;
+  }
+});
+
+ipcMain.on("ai-bridge:floater-drag-move", (event, payload) => {
+  if (!restoreFloaterWin || restoreFloaterWin.isDestroyed() || !floaterDragStartBounds) return;
+  if (event.sender !== restoreFloaterWin.webContents) return;
+  try {
+    const cursorPoint = screen.getCursorScreenPoint();
+    const display =
+      screen.getDisplayNearestPoint(cursorPoint) ||
+      screen.getDisplayMatching(floaterDragStartBounds) ||
+      screen.getPrimaryDisplay();
+    const workArea = display?.workArea || { x: 0, y: 0, width: 1280, height: 800 };
+    const nextBounds = computeDraggedFloaterBounds({
+      startBounds: floaterDragStartBounds,
+      dx: Number(payload?.dx || 0),
+      dy: Number(payload?.dy || 0),
+      workArea
+    });
+    restoreFloaterBounds = nextBounds;
+    restoreFloaterWin.setBounds(nextBounds, false);
+  } catch {}
+});
+
+ipcMain.on("ai-bridge:floater-drag-end", (event) => {
+  if (!restoreFloaterWin || restoreFloaterWin.isDestroyed()) {
+    floaterDragStartBounds = null;
+    return;
+  }
+  if (event.sender !== restoreFloaterWin.webContents) return;
+  floaterDragStartBounds = null;
+  try {
+    const finalBounds = restoreFloaterWin.getBounds();
+    restoreFloaterBounds = finalBounds;
+    saveRestoreFloaterPosition(finalBounds);
+  } catch {}
+});
+
 ipcMain.handle("ai-bridge:get-window-visibility", () => ({
   ok: true,
   hidden: stealthHidden
@@ -1300,6 +1588,7 @@ if (!singleInstanceLock) {
   app.on("second-instance", () => {
     if (mainWin && !mainWin.isDestroyed()) {
       stealthHidden = false;
+      hideRestoreFloater();
       showStealthWindowInactive(mainWin, { clampBoundsToWorkArea: true });
       notifyWindowVisibilityChanged(mainWin);
     }
@@ -1390,7 +1679,14 @@ app.on("window-all-closed", () => {
   }
 });
 
+app.on("before-quit", () => {
+  isAppQuitting = true;
+  destroyRestoreFloater();
+});
+
 app.on("will-quit", async () => {
+  isAppQuitting = true;
+  destroyRestoreFloater();
   globalShortcut.unregisterAll();
   disposeDesktopUpdater();
   disposeRemoteFrontendMonitor();

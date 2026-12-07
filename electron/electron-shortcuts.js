@@ -366,10 +366,103 @@ function buildWin32ToolWindowScript(hwndDecimal, options = {}) {
   ].join("\n");
 }
 
+const RESTORE_FLOATER_SIZE = {
+  width: 146,
+  height: 48
+};
+
+function buildDefaultRestoreFloaterBounds(
+  mainBounds,
+  workArea,
+  floaterSize = RESTORE_FLOATER_SIZE
+) {
+  const width = Math.max(96, Math.round(Number(floaterSize?.width || RESTORE_FLOATER_SIZE.width)));
+  const height = Math.max(36, Math.round(Number(floaterSize?.height || RESTORE_FLOATER_SIZE.height)));
+  const minX = Number(workArea?.x || 0);
+  const minY = Number(workArea?.y || 0);
+  const areaW = Math.max(width, Number(workArea?.width || 1280));
+  const areaH = Math.max(height, Number(workArea?.height || 800));
+  const maxX = minX + areaW - width;
+  const maxY = minY + areaH - height;
+
+  const hasMainBounds =
+    mainBounds &&
+    Number.isFinite(Number(mainBounds.x)) &&
+    Number.isFinite(Number(mainBounds.y)) &&
+    Number(mainBounds.width) > 0;
+
+  const targetX = hasMainBounds
+    ? Number(mainBounds.x) + Number(mainBounds.width) - width - 14
+    : maxX - 24;
+  const targetY = hasMainBounds ? Number(mainBounds.y) + 12 : minY + 24;
+
+  return {
+    x: Math.round(Math.max(minX, Math.min(maxX, targetX))),
+    y: Math.round(Math.max(minY, Math.min(maxY, targetY))),
+    width,
+    height
+  };
+}
+
+function computeDraggedFloaterBounds({ startBounds, dx = 0, dy = 0, workArea }) {
+  const width = Math.max(96, Math.round(Number(startBounds?.width || RESTORE_FLOATER_SIZE.width)));
+  const height = Math.max(36, Math.round(Number(startBounds?.height || RESTORE_FLOATER_SIZE.height)));
+  const minX = Number(workArea?.x || 0);
+  const minY = Number(workArea?.y || 0);
+  const areaW = Math.max(width, Number(workArea?.width || 1280));
+  const areaH = Math.max(height, Number(workArea?.height || 800));
+  const maxX = minX + areaW - width;
+  const maxY = minY + areaH - height;
+
+  const rawX = Number(startBounds?.x || minX) + Number(dx || 0);
+  const rawY = Number(startBounds?.y || minY) + Number(dy || 0);
+
+  return {
+    x: Math.round(Math.max(minX, Math.min(maxX, rawX))),
+    y: Math.round(Math.max(minY, Math.min(maxY, rawY))),
+    width,
+    height
+  };
+}
+
+function buildRestoreFloaterWindowOptions({ preloadPath, initialBounds = null }) {
+  const width = Math.round(Number(initialBounds?.width || RESTORE_FLOATER_SIZE.width));
+  const height = Math.round(Number(initialBounds?.height || RESTORE_FLOATER_SIZE.height));
+  const options = {
+    title: "Quick Round AI Restore",
+    width,
+    height,
+    show: false,
+    skipTaskbar: true,
+    transparent: true,
+    backgroundColor: "#00000000",
+    frame: false,
+    hasShadow: false,
+    autoHideMenuBar: true,
+    alwaysOnTop: true,
+    focusable: false,
+    minimizable: false,
+    maximizable: false,
+    resizable: false,
+    webPreferences: {
+      preload: preloadPath,
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true
+    }
+  };
+  if (Number.isFinite(Number(initialBounds?.x)) && Number.isFinite(Number(initialBounds?.y))) {
+    options.x = Math.round(Number(initialBounds.x));
+    options.y = Math.round(Number(initialBounds.y));
+  }
+  return options;
+}
+
 module.exports = {
   REPEATABLE_SHORTCUT_ACTIONS,
   GLOBAL_SHORTCUT_BINDINGS,
   SQUARE_WORKSPACE_WINDOW_SIZE,
+  RESTORE_FLOATER_SIZE,
   resolveBeforeInputShortcut,
   shouldSkipShortcutDispatch,
   clampVisibleWindowOpacity,
@@ -381,6 +474,9 @@ module.exports = {
   computeMovedBounds,
   buildStealthOwnerWindowOptions,
   buildStealthBrowserWindowOptions,
+  buildDefaultRestoreFloaterBounds,
+  computeDraggedFloaterBounds,
+  buildRestoreFloaterWindowOptions,
   parseNativeWindowHandle,
   buildWin32ToolWindowScript
 };

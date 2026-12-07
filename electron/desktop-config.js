@@ -128,7 +128,8 @@ function isTrustedAppUrl(rawUrl, runtimeConfig) {
     const normalized = input.replace(/\\/g, "/");
     return (
       normalized.endsWith("/electron/assets/loading.html") ||
-      normalized.endsWith("/electron/assets/offline.html")
+      normalized.endsWith("/electron/assets/offline.html") ||
+      normalized.endsWith("/electron/assets/restore-floater.html")
     );
   }
   try {

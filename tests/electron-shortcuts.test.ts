@@ -91,6 +91,22 @@ const shortcuts = require("../electron/electron-shortcuts.js") as {
     hwndDecimal: string | null,
     options?: { alwaysOnTop?: boolean; ensureVisible?: boolean }
   ) => string | null;
+  RESTORE_FLOATER_SIZE: { width: number; height: number };
+  buildDefaultRestoreFloaterBounds: (
+    mainBounds: { x?: number; y?: number; width?: number; height?: number } | null,
+    workArea: { x: number; y: number; width: number; height: number },
+    floaterSize?: { width?: number; height?: number }
+  ) => { x: number; y: number; width: number; height: number };
+  computeDraggedFloaterBounds: (opts: {
+    startBounds: { x: number; y: number; width?: number; height?: number };
+    dx?: number;
+    dy?: number;
+    workArea: { x: number; y: number; width: number; height: number };
+  }) => { x: number; y: number; width: number; height: number };
+  buildRestoreFloaterWindowOptions: (opts: {
+    preloadPath: string;
+    initialBounds?: { x?: number; y?: number; width?: number; height?: number } | null;
+  }) => Record<string, unknown>;
 };
 
 describe("electron desktop shortcuts and stealth toggle policy", () => {
@@ -379,5 +395,54 @@ describe("electron desktop shortcuts and stealth toggle policy", () => {
       workArea
     );
     expect(restored).toEqual({ x: 540, y: 350, width: 900, height: 550 });
+  });
+
+  it("positions, clamps dragged bounds, and builds stealth options for the hidden-mode restore floater", () => {
+    const workArea = { x: 0, y: 0, width: 1440, height: 900 };
+    const defaultBounds = shortcuts.buildDefaultRestoreFloaterBounds(
+      { x: 200, y: 120, width: 520, height: 520 },
+      workArea
+    );
+    expect(defaultBounds.width).toBe(shortcuts.RESTORE_FLOATER_SIZE.width);
+    expect(defaultBounds.height).toBe(shortcuts.RESTORE_FLOATER_SIZE.height);
+    expect(defaultBounds.x).toBe(200 + 520 - shortcuts.RESTORE_FLOATER_SIZE.width - 14);
+    expect(defaultBounds.y).toBe(132);
+
+    const draggedRight = shortcuts.computeDraggedFloaterBounds({
+      startBounds: defaultBounds,
+      dx: 2000,
+      dy: -500,
+      workArea
+    });
+    expect(draggedRight).toEqual({
+      x: 1440 - shortcuts.RESTORE_FLOATER_SIZE.width,
+      y: 0,
+      width: shortcuts.RESTORE_FLOATER_SIZE.width,
+      height: shortcuts.RESTORE_FLOATER_SIZE.height
+    });
+
+    const floaterOpts = shortcuts.buildRestoreFloaterWindowOptions({
+      preloadPath: "restore-floater-preload.js",
+      initialBounds: defaultBounds
+    });
+    expect(floaterOpts).toMatchObject({
+      show: false,
+      skipTaskbar: true,
+      transparent: true,
+      frame: false,
+      alwaysOnTop: true,
+      focusable: false,
+      minimizable: false,
+      maximizable: false,
+      resizable: false,
+      x: defaultBounds.x,
+      y: defaultBounds.y,
+      webPreferences: {
+        preload: "restore-floater-preload.js",
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true
+      }
+    });
   });
 });

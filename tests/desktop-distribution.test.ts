@@ -96,6 +96,9 @@ describe("desktop remote configuration & security boundaries", () => {
     expect(desktopConfig.isTrustedAppUrl("file:///app/electron/assets/offline.html", prodCfg)).toBe(
       true
     );
+    expect(
+      desktopConfig.isTrustedAppUrl("file:///app/electron/assets/restore-floater.html", prodCfg)
+    ).toBe(true);
     expect(desktopConfig.isTrustedAppUrl("file:///etc/passwd", prodCfg)).toBe(false);
   });
 
@@ -204,6 +207,15 @@ describe("safe remote frontend refresh & offline resilience", () => {
     expect(fs.existsSync(path.join(rootDir, "build", "icon.png"))).toBe(true);
     expect(fs.existsSync(path.join(rootDir, "electron", "assets", "loading.html"))).toBe(true);
     expect(fs.existsSync(path.join(rootDir, "electron", "assets", "offline.html"))).toBe(true);
+    expect(fs.existsSync(path.join(rootDir, "electron", "assets", "restore-floater.html"))).toBe(
+      true
+    );
+    expect(fs.existsSync(path.join(rootDir, "electron", "assets", "restore-floater.js"))).toBe(
+      true
+    );
+    expect(
+      fs.existsSync(path.join(rootDir, "electron", "assets", "restore-floater-preload.js"))
+    ).toBe(true);
     expect(fs.existsSync(path.join(rootDir, ".github", "workflows", "desktop-release.yml"))).toBe(true);
   });
 });
