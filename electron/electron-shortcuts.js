@@ -367,8 +367,8 @@ function buildWin32ToolWindowScript(hwndDecimal, options = {}) {
 }
 
 const RESTORE_FLOATER_SIZE = {
-  width: 146,
-  height: 48
+  width: 44,
+  height: 44
 };
 
 function buildDefaultRestoreFloaterBounds(
@@ -376,7 +376,7 @@ function buildDefaultRestoreFloaterBounds(
   workArea,
   floaterSize = RESTORE_FLOATER_SIZE
 ) {
-  const width = Math.max(96, Math.round(Number(floaterSize?.width || RESTORE_FLOATER_SIZE.width)));
+  const width = Math.max(36, Math.round(Number(floaterSize?.width || RESTORE_FLOATER_SIZE.width)));
   const height = Math.max(36, Math.round(Number(floaterSize?.height || RESTORE_FLOATER_SIZE.height)));
   const minX = Number(workArea?.x || 0);
   const minY = Number(workArea?.y || 0);
@@ -405,7 +405,7 @@ function buildDefaultRestoreFloaterBounds(
 }
 
 function computeDraggedFloaterBounds({ startBounds, dx = 0, dy = 0, workArea }) {
-  const width = Math.max(96, Math.round(Number(startBounds?.width || RESTORE_FLOATER_SIZE.width)));
+  const width = Math.max(36, Math.round(Number(startBounds?.width || RESTORE_FLOATER_SIZE.width)));
   const height = Math.max(36, Math.round(Number(startBounds?.height || RESTORE_FLOATER_SIZE.height)));
   const minX = Number(workArea?.x || 0);
   const minY = Number(workArea?.y || 0);
