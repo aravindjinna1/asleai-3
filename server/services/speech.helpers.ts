@@ -70,3 +70,41 @@ export function isMissingNativeSpeechAddonError(err: unknown): boolean {
     /sherpa-onnx-node OnlineRecognizer export missing/i.test(msg)
   );
 }
+
+export function findOnnxRuntimeNodeWinBinDir(
+  searchRoots: string[],
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch
+): string | null {
+  if (platform !== "win32") return null;
+  const normalizedArch = arch === "arm64" ? "arm64" : "x64";
+  for (const root of searchRoots) {
+    if (!root) continue;
+    const candidates = [
+      path.join(root, "bin", "napi-v6", "win32", normalizedArch),
+      path.join(root, "onnxruntime-node", "bin", "napi-v6", "win32", normalizedArch),
+      path.join(root, "node_modules", "onnxruntime-node", "bin", "napi-v6", "win32", normalizedArch)
+    ];
+    for (const candidate of candidates) {
+      try {
+        if (fs.existsSync(path.join(candidate, "onnxruntime_binding.node"))) {
+          return candidate;
+        }
+      } catch {
+        // Ignore inaccessible paths
+      }
+    }
+  }
+  return null;
+}
+
+export function isNativeBindingLoadError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err || "");
+  return (
+    /operating system cannot run %1/i.test(msg) ||
+    /ERR_DLOPEN_FAILED/i.test(msg) ||
+    /dynamic link library \(DLL\) initialization routine failed/i.test(msg) ||
+    /specified (?:module|procedure) could not be found/i.test(msg) ||
+    /\.node['"\s]/i.test(msg)
+  );
+}

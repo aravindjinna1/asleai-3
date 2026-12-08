@@ -70,6 +70,11 @@ const {
   getUpdaterState,
   disposeDesktopUpdater
 } = require("./updater");
+const {
+  isHealthStatusAcceptable,
+  isManagedByDevRunner,
+  probeServerWithRetries
+} = require("./server-probe");
 
 const runtimeConfig = resolveDesktopRuntimeConfig({
   isPackaged: Boolean(app?.isPackaged),
@@ -638,21 +643,35 @@ ipcMain.handle("ai-bridge:set-compact-mode", (event, compact) => {
   return { ok: true, compact: isCompact };
 });
 
-function checkServer() {
+function checkServer(timeoutMs = 3500) {
   return new Promise((resolve) => {
     const req = http.get(serverHealthUrl, (res) => {
       res.resume();
-      resolve(res.statusCode >= 200 && res.statusCode < 500);
+      resolve(isHealthStatusAcceptable(res.statusCode));
     });
-    req.setTimeout(1500, () => req.destroy());
+    req.setTimeout(timeoutMs, () => {
+      req.destroy();
+      resolve(false);
+    });
     req.on("error", () => resolve(false));
   });
 }
 
 async function ensureServerRunning() {
-  if (await checkServer()) {
+  const devRunnerOwned = isManagedByDevRunner(process.env);
+  const alreadyUp = await probeServerWithRetries(() => checkServer(3500), {
+    attempts: devRunnerOwned ? 10 : 3,
+    delayMs: 500,
+    sleep
+  });
+  if (alreadyUp) {
     console.log(`Backend server is already running on port ${serverPort}.`);
     return;
+  }
+  if (devRunnerOwned) {
+    throw new Error(
+      `Development server on port ${serverPort} did not respond to ${serverHealthUrl}.`
+    );
   }
 
   const distEntry = path.join(ROOT_DIR, "dist", "server.js");

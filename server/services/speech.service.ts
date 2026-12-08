@@ -10,8 +10,10 @@ import {
 import type { LocalSpeechEngineId, SpeechEngineInfo } from "../../shared/types";
 import { logger } from "../utils/logger";
 import {
+  findOnnxRuntimeNodeWinBinDir,
   findSherpaNativePackageDir,
   isMissingNativeSpeechAddonError,
+  isNativeBindingLoadError,
   prependDirToPathEnv
 } from "./speech.helpers";
 
@@ -156,9 +158,100 @@ function ensureDir(dir: string): void {
   }
 }
 
+function ensureOnnxRuntimeLibraryPath(): void {
+  if (process.platform !== "win32") return;
+  const searchRoots = [process.cwd()];
+  try {
+    if (typeof require === "function") {
+      searchRoots.unshift(path.dirname(require.resolve("onnxruntime-node/package.json")));
+    }
+  } catch {
+    // Ignore if onnxruntime-node is unresolved
+  }
+  const binDir = findOnnxRuntimeNodeWinBinDir(searchRoots, process.platform, process.arch);
+  if (!binDir) return;
+  process.env.PATH = prependDirToPathEnv(process.env.PATH, binDir);
+  if (typeof process.env.Path === "string") {
+    process.env.Path = prependDirToPathEnv(process.env.Path, binDir);
+  }
+}
+
+function tryLoadNativeOnnxRuntimeNode(): { ok: true } | { ok: false; error: unknown } {
+  ensureOnnxRuntimeLibraryPath();
+  try {
+    if (typeof require === "function") {
+      require("onnxruntime-node");
+    }
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error };
+  }
+}
+
+async function loadTransformersWithWasmFallback(): Promise<typeof import("@huggingface/transformers")> {
+  const wasmDistDir = path.join(process.cwd(), "node_modules", "onnxruntime-web", "dist");
+  const ortBundlePath = path.join(wasmDistDir, "ort.wasm.bundle.min.mjs");
+  const wasmBinaryPath = path.join(wasmDistDir, "ort-wasm-simd-threaded.wasm");
+  const { pathToFileURL } = await import("url");
+  const dynamicImport = new Function("id", "return import(id)") as (id: string) => Promise<Record<string, unknown>>;
+  const ortWeb = (await dynamicImport(pathToFileURL(ortBundlePath).href)) as {
+    env?: {
+      wasm?: {
+        wasmBinary?: Uint8Array;
+        wasmPaths?: Record<string, string>;
+        numThreads?: number;
+      };
+    };
+  };
+
+  if (ortWeb.env?.wasm && fs.existsSync(wasmBinaryPath)) {
+    ortWeb.env.wasm.wasmBinary = fs.readFileSync(wasmBinaryPath);
+    ortWeb.env.wasm.numThreads = 1;
+    ortWeb.env.wasm.wasmPaths = {};
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const nodeModule = require("module") as {
+    _load: (request: string, parent: unknown, isMain: boolean) => unknown;
+  };
+  const origLoad = nodeModule._load;
+  nodeModule._load = function patchedOnnxLoad(request: string, parent: unknown, isMain: boolean) {
+    if (request === "onnxruntime-node") {
+      return ortWeb;
+    }
+    return origLoad.call(this, request, parent, isMain);
+  };
+
+  try {
+    const tf = await import("@huggingface/transformers");
+    const onnxEnv = tf.env?.backends?.onnx as { wasm?: { wasmPaths?: unknown } } | undefined;
+    if (onnxEnv?.wasm) {
+      onnxEnv.wasm.wasmPaths = undefined;
+    }
+    return tf;
+  } finally {
+    nodeModule._load = origLoad;
+  }
+}
+
 async function loadTransformers() {
   if (!transformersModulePromise) {
-    transformersModulePromise = import("@huggingface/transformers");
+    transformersModulePromise = (async () => {
+      const nativeCheck = tryLoadNativeOnnxRuntimeNode();
+      if (nativeCheck.ok) {
+        return import("@huggingface/transformers");
+      }
+
+      if (isNativeBindingLoadError(nativeCheck.error)) {
+        logger.info("Native onnxruntime-node binding unavailable; using WebAssembly speech runtime.");
+        return loadTransformersWithWasmFallback();
+      }
+
+      return import("@huggingface/transformers");
+    })().catch((err) => {
+      transformersModulePromise = null;
+      throw err;
+    });
   }
   return transformersModulePromise;
 }

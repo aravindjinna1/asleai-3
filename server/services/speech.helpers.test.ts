@@ -4,9 +4,11 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import {
+  findOnnxRuntimeNodeWinBinDir,
   findSherpaNativePackageDir,
   getSherpaPlatformPackageName,
   isMissingNativeSpeechAddonError,
+  isNativeBindingLoadError,
   prependDirToPathEnv
 } from "./speech.helpers";
 
@@ -55,4 +57,29 @@ test("isMissingNativeSpeechAddonError distinguishes missing addon errors from ge
     isMissingNativeSpeechAddonError(new Error("HTTP 503 downloading encoder.onnx")),
     false
   );
+});
+
+test("findOnnxRuntimeNodeWinBinDir locates Windows onnxruntime_binding.node directory", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "qr-ort-test-"));
+  try {
+    const binDir = path.join(tmpDir, "node_modules", "onnxruntime-node", "bin", "napi-v6", "win32", "x64");
+    fs.mkdirSync(binDir, { recursive: true });
+    fs.writeFileSync(path.join(binDir, "onnxruntime_binding.node"), "stub");
+
+    assert.equal(findOnnxRuntimeNodeWinBinDir([tmpDir], "win32", "x64"), binDir);
+    assert.equal(findOnnxRuntimeNodeWinBinDir([tmpDir], "linux", "x64"), null);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("isNativeBindingLoadError detects Windows %1 and DLL load failures", () => {
+  assert.equal(
+    isNativeBindingLoadError(
+      new Error("The operating system cannot run %1.\n\\\\?\\C:\\app\\onnxruntime_binding.node")
+    ),
+    true
+  );
+  assert.equal(isNativeBindingLoadError(new Error("ERR_DLOPEN_FAILED")), true);
+  assert.equal(isNativeBindingLoadError(new Error("Network timeout")), false);
 });
