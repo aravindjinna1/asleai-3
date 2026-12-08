@@ -371,12 +371,6 @@ const RESTORE_FLOATER_SIZE = {
   height: 36
 };
 
-function buildRestoreFloaterShapeRects(floaterSize = RESTORE_FLOATER_SIZE) {
-  const width = Math.max(24, Math.round(Number(floaterSize?.width || RESTORE_FLOATER_SIZE.width)));
-  const height = Math.max(24, Math.round(Number(floaterSize?.height || RESTORE_FLOATER_SIZE.height)));
-  return [{ x: 0, y: 0, width, height }];
-}
-
 function buildDefaultRestoreFloaterBounds(
   mainBounds,
   workArea,
@@ -487,7 +481,6 @@ module.exports = {
   computeMovedBounds,
   buildStealthOwnerWindowOptions,
   buildStealthBrowserWindowOptions,
-  buildRestoreFloaterShapeRects,
   buildDefaultRestoreFloaterBounds,
   computeDraggedFloaterBounds,
   buildRestoreFloaterWindowOptions,

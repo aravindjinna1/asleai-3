@@ -10,66 +10,6 @@
   let lastMoveDx = 0;
   let lastMoveDy = 0;
 
-  let lastPassthroughState = null;
-
-  function setPassthrough(ignore) {
-    const next = Boolean(ignore);
-    if (lastPassthroughState === next) return;
-    lastPassthroughState = next;
-    window.qrRestoreFloater?.setMousePassthrough?.(next);
-  }
-
-  function isPointInsideButton(clientX, clientY) {
-    const rect = btn.getBoundingClientRect();
-    return (
-      clientX >= rect.left &&
-      clientX <= rect.right &&
-      clientY >= rect.top &&
-      clientY <= rect.bottom
-    );
-  }
-
-  function syncPassthroughFromViewport() {
-    if (activePointerId !== null) {
-      setPassthrough(false);
-      return;
-    }
-    const rect = btn.getBoundingClientRect();
-    if (window.innerWidth > rect.width + 1 || window.innerHeight > rect.height + 1) {
-      setPassthrough(true);
-    } else {
-      setPassthrough(false);
-    }
-  }
-
-  window.addEventListener("mousemove", (event) => {
-    if (activePointerId !== null) {
-      setPassthrough(false);
-      return;
-    }
-    setPassthrough(!isPointInsideButton(event.clientX, event.clientY));
-  });
-
-  btn.addEventListener("pointerenter", () => {
-    setPassthrough(false);
-  });
-
-  btn.addEventListener("pointerleave", (event) => {
-    if (activePointerId !== null) return;
-    if (!isPointInsideButton(event.clientX, event.clientY)) {
-      syncPassthroughFromViewport();
-    }
-  });
-
-  window.addEventListener("blur", () => {
-    if (activePointerId === null) {
-      syncPassthroughFromViewport();
-    }
-  });
-
-  window.addEventListener("resize", syncPassthroughFromViewport);
-  syncPassthroughFromViewport();
-
   function triggerRestore() {
     if (window.qrRestoreFloater && typeof window.qrRestoreFloater.restoreWindow === "function") {
       void window.qrRestoreFloater.restoreWindow().catch(() => {});
@@ -86,7 +26,6 @@
 
   btn.addEventListener("pointerdown", (event) => {
     if (event.button !== 0) return;
-    setPassthrough(false);
     activePointerId = event.pointerId;
     startScreenX = event.screenX;
     startScreenY = event.screenY;
@@ -126,9 +65,6 @@
     } catch {}
     window.qrRestoreFloater?.endDrag?.();
     resetDragState();
-    if (!isPointInsideButton(event.clientX, event.clientY)) {
-      syncPassthroughFromViewport();
-    }
     if (shouldCheckClick && !wasDragged) {
       triggerRestore();
     }

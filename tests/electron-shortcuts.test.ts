@@ -453,9 +453,5 @@ describe("electron desktop shortcuts and stealth toggle policy", () => {
         sandbox: true
       }
     });
-
-    expect(shortcuts.buildRestoreFloaterShapeRects()).toEqual([
-      { x: 0, y: 0, width: 36, height: 36 }
-    ]);
   });
 });
