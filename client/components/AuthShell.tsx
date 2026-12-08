@@ -29,6 +29,7 @@ import {
   preloadFirebaseGoogleAuth,
   signInWithGooglePopup
 } from "../lib/firebase-client";
+import { BrandLogo } from "./BrandLogo";
 
 export type AuthMode = "login" | "register" | "forgot" | "reset";
 
@@ -608,9 +609,10 @@ export function AuthShell({ initialMode = "login", initialToken = "" }: AuthShel
         <div className="max-w-[1160px] mx-auto rounded-2xl bg-white/90 backdrop-blur-md shadow-[0_10px_35px_-10px_rgba(15,23,42,0.1),0_2px_8px_-2px_rgba(15,23,42,0.04)] px-5 py-3 flex items-center justify-between gap-8">
           <Link
             href="/"
-            className="font-landing-sans text-[17px] font-extrabold tracking-tight text-[#0f172a] hover:text-[#7c3aed] transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2.5 font-landing-sans text-[17px] font-extrabold tracking-tight text-[#0f172a] hover:text-[#7c3aed] transition-colors whitespace-nowrap shrink-0"
           >
-            Quick Round AI
+            <BrandLogo size={26} variant="badge" />
+            <span>Quick Round AI</span>
           </Link>
 
           <nav

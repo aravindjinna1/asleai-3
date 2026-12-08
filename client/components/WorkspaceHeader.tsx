@@ -3,6 +3,7 @@
 import { Clock, Menu, Pause, Play, SlidersHorizontal, Sparkles } from "lucide-react";
 import { formatCountdownClock, type UsageTimerState } from "@/shared/usage-timer";
 import { OpacityRangeControl } from "./OpacityRangeControl";
+import { BrandLogo } from "./BrandLogo";
 
 interface WorkspaceHeaderProps {
   sidebarOpen: boolean;
@@ -57,9 +58,12 @@ export function WorkspaceHeader(props: WorkspaceHeaderProps) {
         </button>
 
         <div className="flex items-center gap-1.5 min-[480px]:gap-2 lg:gap-3 min-w-0">
-          <span className="font-landing-sans text-[11.5px] min-[480px]:text-[13px] lg:text-[15px] font-extrabold tracking-tight text-white whitespace-nowrap shrink-0 select-none">
-            Quick Round AI
-          </span>
+          <div className="inline-flex items-center gap-1.5 shrink-0 select-none">
+            <BrandLogo size={20} variant="dark" />
+            <span className="font-landing-sans text-[11.5px] min-[480px]:text-[13px] lg:text-[15px] font-extrabold tracking-tight text-white whitespace-nowrap">
+              Quick Round AI
+            </span>
+          </div>
           <OpacityRangeControl
             variant="header"
             opacity={props.opacity}

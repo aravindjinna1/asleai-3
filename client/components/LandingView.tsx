@@ -17,6 +17,7 @@ import { PlacementReviewsMarquee } from "./landing/PlacementReviewsMarquee";
 import { TestimonialsAndFaq } from "./landing/TestimonialsAndFaq";
 import { HomeAssistantChatbot } from "./landing/HomeAssistantChatbot";
 import { PricingSection } from "./PricingSection";
+import { BrandLogo } from "./BrandLogo";
 
 function RevealBlock({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement | null>(null);
@@ -91,9 +92,10 @@ export function LandingView() {
           {/* Zone 1: Single-line Brand Wordmark */}
           <Link
             href="/"
-            className="font-landing-sans text-[17px] font-extrabold tracking-tight text-[#0f172a] whitespace-nowrap shrink-0 hover:text-[#7c3aed] transition-colors"
+            className="inline-flex items-center gap-2.5 font-landing-sans text-[17px] font-extrabold tracking-tight text-[#0f172a] whitespace-nowrap shrink-0 hover:text-[#7c3aed] transition-colors"
           >
-            Quick Round AI
+            <BrandLogo size={26} variant="badge" />
+            <span>Quick Round AI</span>
           </Link>
 
           {/* Zone 2: Clean Single-line Nav Links */}

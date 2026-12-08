@@ -42,6 +42,44 @@
         border-bottom: 1px solid rgba(255, 255, 255, 0.1);
         -webkit-app-region: drag;
       }
+      .title-brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .title-logo {
+        width: 16px;
+        height: 16px;
+        object-fit: contain;
+        transform: scale(1.8);
+      }
+      .title-logo-wrap {
+        width: 16px;
+        height: 16px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+        flex-shrink: 0;
+      }
+      .card-logo-wrap {
+        width: 52px;
+        height: 52px;
+        margin: 0 auto 14px;
+        border-radius: 14px;
+        background: linear-gradient(135deg, #0b1120, #2e1065);
+        border: 1px solid rgba(167, 139, 250, 0.32);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+      }
+      .card-logo {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        transform: scale(1.78);
+      }
       .title-text {
         font-size: 11.5px;
         font-weight: 600;
@@ -108,10 +146,18 @@
   </head>
   <body>
     <header class="titlebar">
-      <span class="title-text">Quick Round AI</span>
+      <span class="title-brand">
+        <span class="title-logo-wrap" aria-hidden="true">
+          <img class="title-logo" src="../../public/assets/aistudio/QuickRoundAi_logo_de24902e.png" alt="" />
+        </span>
+        <span class="title-text">Quick Round AI</span>
+      </span>
       <button id="window-close-btn" class="close-btn" type="button" aria-label="Close application">&times;</button>
     </header>
     <main class="card">
+      <div class="card-logo-wrap" aria-hidden="true">
+        <img class="card-logo" src="../../public/assets/aistudio/QuickRoundAi_logo_de24902e.png" alt="" />
+      </div>
       <div class="spinner" aria-hidden="true"></div>
       <h1>Quick Round AI</h1>
       <p>Connecting securely to your workspace...</p>

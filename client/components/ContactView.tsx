@@ -22,6 +22,7 @@ import type {
 } from "@/shared/types";
 import { fetchAuthMe } from "../lib/api-client";
 import { SocialLinksRow } from "./SocialLinksRow";
+import { BrandLogo } from "./BrandLogo";
 
 interface ContactViewProps {
   initialCategory?: ContactCategory;
@@ -206,9 +207,10 @@ export function ContactView({ initialCategory = "general_inquiry" }: ContactView
         <div className="pointer-events-auto max-w-[1200px] mx-auto rounded-2xl bg-white/90 backdrop-blur-md shadow-[0_10px_35px_-10px_rgba(15,23,42,0.12),0_2px_8px_-2px_rgba(15,23,42,0.05)] px-5 py-3 flex items-center justify-between gap-6">
           <Link
             href="/"
-            className="font-landing-sans text-[17px] font-extrabold tracking-tight text-[#0f172a] whitespace-nowrap shrink-0 hover:text-[#7c3aed] transition-colors"
+            className="inline-flex items-center gap-2.5 font-landing-sans text-[17px] font-extrabold tracking-tight text-[#0f172a] whitespace-nowrap shrink-0 hover:text-[#7c3aed] transition-colors"
           >
-            Quick Round AI
+            <BrandLogo size={26} variant="badge" />
+            <span>Quick Round AI</span>
           </Link>
 
           <nav
@@ -807,7 +809,10 @@ export function ContactView({ initialCategory = "general_inquiry" }: ContactView
       <footer className="bg-[#f8fafc] py-8 border-t border-[#e2e8f0]/70">
         <div className="max-w-[1200px] mx-auto px-6 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-5 text-xs text-[#64748b]">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <span className="font-landing-sans font-bold text-[#0f172a]">Quick Round AI</span>
+            <span className="inline-flex items-center gap-2 font-landing-sans font-bold text-[#0f172a]">
+              <BrandLogo size={20} variant="badge" />
+              <span>Quick Round AI</span>
+            </span>
             <span>© {new Date().getFullYear()} Quick Round AI. All rights reserved.</span>
           </div>
           <SocialLinksRow />

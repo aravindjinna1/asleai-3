@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import type { PublicUser } from "@/shared/types";
 import { SocialLinksRow } from "../SocialLinksRow";
+import { BrandLogo } from "../BrandLogo";
 
 interface TestimonialItem {
   id: string;
@@ -409,8 +410,9 @@ export function TestimonialsAndFaq({ user }: TestimonialsAndFaqProps) {
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-8 pb-10 border-b border-[#e2e8f0]">
             {/* Brand & Support Summary */}
             <div className="col-span-2 sm:col-span-3 lg:col-span-2 space-y-3">
-              <div className="font-landing-sans text-lg font-extrabold text-[#0f172a]">
-                Quick Round AI
+              <div className="inline-flex items-center gap-2.5 font-landing-sans text-lg font-extrabold text-[#0f172a]">
+                <BrandLogo size={24} variant="badge" />
+                <span>Quick Round AI</span>
               </div>
               <p className="text-xs text-[#475569] leading-relaxed max-w-xs">
                 Real-time interview assistant for live speaker capture, stealth screen analysis, and round-aware interview responses.

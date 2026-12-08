@@ -46,6 +46,11 @@ export const metadata: Metadata = {
   title: "Quick Round AI",
   description:
     "Real-time technical interview assistant powered by streaming LLM APIs, live speaker transcription, and stealth screen analysis.",
+  icons: {
+    icon: "/assets/aistudio/QuickRoundAi_logo_de24902e.png",
+    shortcut: "/assets/aistudio/QuickRoundAi_logo_de24902e.png",
+    apple: "/assets/aistudio/QuickRoundAi_logo_de24902e.png"
+  },
   openGraph: {
     title: "Quick Round AI",
     description:

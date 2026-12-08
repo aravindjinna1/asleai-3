@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { Eye, EyeOff, X } from "lucide-react";
+import { BrandLogo } from "./BrandLogo";
 
 export function ElectronWindowBar() {
   const pathname = usePathname();
@@ -68,10 +69,7 @@ export function ElectronWindowBar() {
       className="qr-electron-drag fixed top-0 inset-x-0 z-[120] h-8 backdrop-blur-xl border-b border-white/10 px-2.5 flex items-center justify-between gap-2 select-none"
     >
       <div className="flex items-center gap-2 min-w-0">
-        <span
-          aria-hidden="true"
-          className="w-2 h-2 rounded-full bg-gradient-to-tr from-[#7c3aed] to-[#c4b5fd] shadow-[0_0_8px_rgba(167,139,250,0.6)] shrink-0"
-        />
+        <BrandLogo size={16} variant="plain" />
         <span className="font-landing-sans text-[11.5px] font-semibold tracking-tight text-[#cbd5e1] truncate">
           Quick Round AI
         </span>

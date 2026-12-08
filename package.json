@@ -50,6 +50,7 @@
     "files": [
       "electron/**/*",
       "public/window-icon.png",
+      "public/assets/aistudio/QuickRoundAi_logo_de24902e.png",
       "package.json",
       "!app/**",
       "!client/**",

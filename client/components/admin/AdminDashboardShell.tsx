@@ -20,6 +20,7 @@ import {
 import { isStrictAdminEmail, SUPER_ADMIN_EMAIL } from "@/shared/admin";
 import type { PublicUser } from "@/shared/types";
 import { fetchAuthMe } from "../../lib/api-client";
+import { BrandLogo } from "../BrandLogo";
 import { AdminConfigTab } from "./AdminConfigTab";
 import { AdminDesktopUpdatesTab } from "./AdminDesktopUpdatesTab";
 import { AdminOverviewTab } from "./AdminOverviewTab";
@@ -161,7 +162,8 @@ export function AdminDashboardShell() {
       {/* Desktop 256px Left Sidebar */}
       <aside className="hidden lg:flex w-64 shrink-0 bg-white border-r border-slate-200 flex-col justify-between">
         <div>
-          <div className="h-14 px-5 border-b border-slate-200 flex items-center justify-between">
+          <div className="h-14 px-5 border-b border-slate-200 flex items-center gap-2.5">
+            <BrandLogo size={22} variant="badge" />
             <span className="font-bold text-sm tracking-tight text-slate-900">
               Quick Round AI · Admin
             </span>
