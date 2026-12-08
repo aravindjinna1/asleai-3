@@ -20,14 +20,17 @@ export async function getHealthStatus(): Promise<HealthReport> {
   let dbLatencyMs: number | null = null;
   let dbHealthy = false;
   try {
-    const db = await Promise.race([
+    let db = await Promise.race([
       connectToDatabase().catch(() => null),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 400))
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 1000))
     ]);
+    if (!db && getDbStatus().mode === "atlas") {
+      db = await connectToDatabase().catch(() => null);
+    }
     if (db) {
       dbHealthy = await Promise.race([
         db.ping().catch(() => false),
-        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 400))
+        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 2500))
       ]);
       dbLatencyMs = Date.now() - start;
     }

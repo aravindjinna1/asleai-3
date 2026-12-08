@@ -367,17 +367,23 @@ function buildWin32ToolWindowScript(hwndDecimal, options = {}) {
 }
 
 const RESTORE_FLOATER_SIZE = {
-  width: 44,
-  height: 44
+  width: 36,
+  height: 36
 };
+
+function buildRestoreFloaterShapeRects(floaterSize = RESTORE_FLOATER_SIZE) {
+  const width = Math.max(24, Math.round(Number(floaterSize?.width || RESTORE_FLOATER_SIZE.width)));
+  const height = Math.max(24, Math.round(Number(floaterSize?.height || RESTORE_FLOATER_SIZE.height)));
+  return [{ x: 0, y: 0, width, height }];
+}
 
 function buildDefaultRestoreFloaterBounds(
   mainBounds,
   workArea,
   floaterSize = RESTORE_FLOATER_SIZE
 ) {
-  const width = Math.max(36, Math.round(Number(floaterSize?.width || RESTORE_FLOATER_SIZE.width)));
-  const height = Math.max(36, Math.round(Number(floaterSize?.height || RESTORE_FLOATER_SIZE.height)));
+  const width = Math.max(24, Math.round(Number(floaterSize?.width || RESTORE_FLOATER_SIZE.width)));
+  const height = Math.max(24, Math.round(Number(floaterSize?.height || RESTORE_FLOATER_SIZE.height)));
   const minX = Number(workArea?.x || 0);
   const minY = Number(workArea?.y || 0);
   const areaW = Math.max(width, Number(workArea?.width || 1280));
@@ -405,8 +411,8 @@ function buildDefaultRestoreFloaterBounds(
 }
 
 function computeDraggedFloaterBounds({ startBounds, dx = 0, dy = 0, workArea }) {
-  const width = Math.max(36, Math.round(Number(startBounds?.width || RESTORE_FLOATER_SIZE.width)));
-  const height = Math.max(36, Math.round(Number(startBounds?.height || RESTORE_FLOATER_SIZE.height)));
+  const width = Math.max(24, Math.round(Number(startBounds?.width || RESTORE_FLOATER_SIZE.width)));
+  const height = Math.max(24, Math.round(Number(startBounds?.height || RESTORE_FLOATER_SIZE.height)));
   const minX = Number(workArea?.x || 0);
   const minY = Number(workArea?.y || 0);
   const areaW = Math.max(width, Number(workArea?.width || 1280));
@@ -432,11 +438,18 @@ function buildRestoreFloaterWindowOptions({ preloadPath, initialBounds = null })
     title: "Quick Round AI Restore",
     width,
     height,
+    minWidth: width,
+    minHeight: height,
+    maxWidth: width,
+    maxHeight: height,
+    useContentSize: true,
     show: false,
     skipTaskbar: true,
     transparent: true,
     backgroundColor: "#00000000",
     frame: false,
+    thickFrame: false,
+    roundedCorners: false,
     hasShadow: false,
     autoHideMenuBar: true,
     alwaysOnTop: true,
@@ -474,6 +487,7 @@ module.exports = {
   computeMovedBounds,
   buildStealthOwnerWindowOptions,
   buildStealthBrowserWindowOptions,
+  buildRestoreFloaterShapeRects,
   buildDefaultRestoreFloaterBounds,
   computeDraggedFloaterBounds,
   buildRestoreFloaterWindowOptions,

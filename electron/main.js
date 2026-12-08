@@ -45,6 +45,7 @@ const {
   computeSquareWorkspaceBounds,
   computeMovedBounds,
   buildStealthBrowserWindowOptions,
+  buildRestoreFloaterShapeRects,
   buildDefaultRestoreFloaterBounds,
   computeDraggedFloaterBounds,
   buildRestoreFloaterWindowOptions,
@@ -1276,6 +1277,55 @@ function applyRestoreFloaterStealthProperties(win) {
   }
 }
 
+function applyRestoreFloaterExactBounds(win, bounds = null) {
+  if (!win || win.isDestroyed()) return;
+  const width = RESTORE_FLOATER_SIZE.width;
+  const height = RESTORE_FLOATER_SIZE.height;
+  try {
+    win.setMinimumSize(width, height);
+    win.setMaximumSize(width, height);
+  } catch {}
+  try {
+    if (bounds && Number.isFinite(Number(bounds.x)) && Number.isFinite(Number(bounds.y))) {
+      win.setBounds(
+        {
+          x: Math.round(Number(bounds.x)),
+          y: Math.round(Number(bounds.y)),
+          width,
+          height
+        },
+        false
+      );
+    } else {
+      win.setSize(width, height, false);
+    }
+  } catch {}
+  if (typeof win.setShape === "function") {
+    try {
+      win.setShape(buildRestoreFloaterShapeRects(RESTORE_FLOATER_SIZE));
+    } catch {}
+  }
+}
+
+function syncRestoreFloaterMousePassthrough(win) {
+  if (!win || win.isDestroyed()) return;
+  try {
+    const actual = win.getBounds();
+    const oversized =
+      actual.width > RESTORE_FLOATER_SIZE.width + 1 ||
+      actual.height > RESTORE_FLOATER_SIZE.height + 1;
+    if (oversized) {
+      win.setIgnoreMouseEvents(true, { forward: true });
+    } else {
+      win.setIgnoreMouseEvents(false);
+    }
+  } catch {
+    try {
+      win.setIgnoreMouseEvents(false);
+    } catch {}
+  }
+}
+
 function ensureRestoreFloaterWindow() {
   if (isAppQuitting) return Promise.resolve(null);
   if (restoreFloaterWin && !restoreFloaterWin.isDestroyed()) {
@@ -1297,6 +1347,7 @@ function ensureRestoreFloaterWindow() {
     } catch {}
   }
 
+  applyRestoreFloaterExactBounds(win, initialBounds);
   applyRestoreFloaterStealthProperties(win);
 
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -1341,15 +1392,14 @@ async function showRestoreFloater() {
   if (!win || win.isDestroyed() || !stealthHidden || isAppQuitting) return;
 
   const targetBounds = resolveRestoreFloaterBounds();
-  try {
-    win.setBounds(targetBounds, false);
-  } catch {}
-
+  applyRestoreFloaterExactBounds(win, targetBounds);
   applyRestoreFloaterStealthProperties(win);
   try {
-    win.setIgnoreMouseEvents(false);
+    syncRestoreFloaterMousePassthrough(win);
     win.setOpacity(1);
     win.showInactive();
+    applyRestoreFloaterExactBounds(win, targetBounds);
+    syncRestoreFloaterMousePassthrough(win);
     if (typeof win.moveTop === "function") {
       win.moveTop();
     }
@@ -1555,6 +1605,18 @@ ipcMain.on("ai-bridge:floater-drag-start", (event) => {
   }
 });
 
+ipcMain.on("ai-bridge:floater-mouse-passthrough", (event, ignore) => {
+  if (!restoreFloaterWin || restoreFloaterWin.isDestroyed()) return;
+  if (event.sender !== restoreFloaterWin.webContents) return;
+  try {
+    if (ignore) {
+      restoreFloaterWin.setIgnoreMouseEvents(true, { forward: true });
+    } else {
+      restoreFloaterWin.setIgnoreMouseEvents(false);
+    }
+  } catch {}
+});
+
 ipcMain.on("ai-bridge:floater-drag-move", (event, payload) => {
   if (!restoreFloaterWin || restoreFloaterWin.isDestroyed() || !floaterDragStartBounds) return;
   if (event.sender !== restoreFloaterWin.webContents) return;
@@ -1572,7 +1634,7 @@ ipcMain.on("ai-bridge:floater-drag-move", (event, payload) => {
       workArea
     });
     restoreFloaterBounds = nextBounds;
-    restoreFloaterWin.setBounds(nextBounds, false);
+    applyRestoreFloaterExactBounds(restoreFloaterWin, nextBounds);
   } catch {}
 });
 
@@ -1584,9 +1646,16 @@ ipcMain.on("ai-bridge:floater-drag-end", (event) => {
   if (event.sender !== restoreFloaterWin.webContents) return;
   floaterDragStartBounds = null;
   try {
+    applyRestoreFloaterExactBounds(restoreFloaterWin, restoreFloaterWin.getBounds());
     const finalBounds = restoreFloaterWin.getBounds();
-    restoreFloaterBounds = finalBounds;
-    saveRestoreFloaterPosition(finalBounds);
+    restoreFloaterBounds = {
+      x: finalBounds.x,
+      y: finalBounds.y,
+      width: RESTORE_FLOATER_SIZE.width,
+      height: RESTORE_FLOATER_SIZE.height
+    };
+    saveRestoreFloaterPosition(restoreFloaterBounds);
+    syncRestoreFloaterMousePassthrough(restoreFloaterWin);
   } catch {}
 });
 

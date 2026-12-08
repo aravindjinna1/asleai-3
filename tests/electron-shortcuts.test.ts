@@ -426,10 +426,19 @@ describe("electron desktop shortcuts and stealth toggle policy", () => {
       initialBounds: defaultBounds
     });
     expect(floaterOpts).toMatchObject({
+      width: 36,
+      height: 36,
+      minWidth: 36,
+      minHeight: 36,
+      maxWidth: 36,
+      maxHeight: 36,
+      useContentSize: true,
       show: false,
       skipTaskbar: true,
       transparent: true,
       frame: false,
+      thickFrame: false,
+      roundedCorners: false,
       alwaysOnTop: true,
       focusable: false,
       minimizable: false,
@@ -444,5 +453,9 @@ describe("electron desktop shortcuts and stealth toggle policy", () => {
         sandbox: true
       }
     });
+
+    expect(shortcuts.buildRestoreFloaterShapeRects()).toEqual([
+      { x: 0, y: 0, width: 36, height: 36 }
+    ]);
   });
 });
