@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from "express";
+import { isMongoConnectivityError } from "../db/resilience";
 import { logger } from "./logger";
 
 export class AppError extends Error {
@@ -54,6 +55,15 @@ export class TooManyRequestsError extends AppError {
   }
 }
 
+export class DatabaseUnavailableError extends AppError {
+  constructor(
+    message = "Database connection is currently unavailable. Please check MongoDB Atlas connectivity and try again.",
+    code = "DB_UNAVAILABLE"
+  ) {
+    super(message, 503, code);
+  }
+}
+
 export function asyncHandler(
   fn: (req: Request, res: Response, next: NextFunction) => Promise<unknown>
 ) {
@@ -79,6 +89,21 @@ export function errorMiddleware(
       code: err.code,
       error: err.message,
       ...(err.details ? { details: err.details } : {})
+    });
+    return;
+  }
+
+  if (isMongoConnectivityError(err)) {
+    const rawMsg = err instanceof Error ? err.message.split("\n")[0].trim() : "MongoDB Atlas unreachable.";
+    logger.error("MongoDB Atlas unavailable during request", {
+      requestId,
+      path: req.originalUrl,
+      err: rawMsg
+    });
+    res.status(503).json({
+      ok: false,
+      code: "DB_UNAVAILABLE",
+      error: "Database connection is currently unavailable. Could not reach MongoDB Atlas; please try again shortly."
     });
     return;
   }

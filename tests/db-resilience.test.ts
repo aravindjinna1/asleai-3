@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
+import type { NextFunction, Request, Response } from "express";
 import type { Document } from "mongodb";
 import type { CollectionLike, CursorLike, DbLike } from "@/server/db/client";
 import { createResilientDbWrapper, isMongoConnectivityError } from "@/server/db/resilience";
+import { DatabaseUnavailableError, errorMiddleware } from "@/server/utils/errors";
 
 function makeErrorDb(makeErr: () => Error): DbLike {
   return {
@@ -167,19 +169,62 @@ describe("database connectivity resilience", () => {
     expect((b[0] as { tag?: string })?.tag).toBe("recovered");
   });
 
-  it("forces local fallback when the first reconnect also hits ECONNREFUSED", async () => {
+  it("rejects without local fallback when Atlas reconnect also fails", async () => {
     const fail1 = makeErrorDb(() => new Error("connect ECONNREFUSED 159.41.183.93:27017"));
     const fail2 = makeErrorDb(() => new Error("connect ECONNREFUSED 159.41.183.93:27017"));
-    const fallback = makeOkDb("fallback");
-    const forceFlags: boolean[] = [];
+    let attempts = 0;
+    let failureCallbackCount = 0;
 
-    const db = createResilientDbWrapper(fail1, async (_err, _failed, forceFallback) => {
-      forceFlags.push(forceFallback);
-      return forceFallback ? fallback : fail2;
-    });
+    const db = createResilientDbWrapper(
+      fail1,
+      async () => {
+        attempts += 1;
+        return fail2;
+      },
+      () => {
+        failureCallbackCount += 1;
+      }
+    );
 
-    const res = await db.collection("users").findOne({});
-    expect(forceFlags).toEqual([false, true]);
-    expect((res as { tag?: string })?.tag).toBe("fallback");
+    await expect(db.collection("users").findOne({})).rejects.toThrow(/ECONNREFUSED/);
+    expect(attempts).toBe(1);
+    expect(failureCallbackCount).toBe(1);
+  });
+
+  it("maps DatabaseUnavailableError and Mongo connectivity errors to HTTP 503 DB_UNAVAILABLE", () => {
+    const captureRes = () => {
+      let statusCode = 200;
+      let payload: unknown = null;
+      const res = {
+        headersSent: false,
+        status(code: number) {
+          statusCode = code;
+          return res;
+        },
+        json(body: unknown) {
+          payload = body;
+          return res;
+        }
+      } as unknown as Response;
+      return { res, getResult: () => ({ statusCode, payload }) };
+    };
+
+    const req = { headers: {}, originalUrl: "/api/auth/register" } as unknown as Request;
+    const next = (() => {}) as NextFunction;
+
+    const first = captureRes();
+    errorMiddleware(new DatabaseUnavailableError(), req, first.res, next);
+    expect(first.getResult().statusCode).toBe(503);
+    expect((first.getResult().payload as { code?: string })?.code).toBe("DB_UNAVAILABLE");
+
+    const second = captureRes();
+    errorMiddleware(
+      new Error("Server selection timed out after 15000 ms"),
+      req,
+      second.res,
+      next
+    );
+    expect(second.getResult().statusCode).toBe(503);
+    expect((second.getResult().payload as { code?: string })?.code).toBe("DB_UNAVAILABLE");
   });
 });

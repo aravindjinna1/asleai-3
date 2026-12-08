@@ -192,20 +192,44 @@ test("createResilientDbWrapper recovers concurrently from ECONNREFUSED without f
   assert.equal((bookmarksRes[0] as { source?: string }).source, "reconnected-atlas");
 });
 
-test("createResilientDbWrapper activates fallback when reconnect also fails with ECONNREFUSED", async () => {
+test("createResilientDbWrapper rejects without local fallback when Atlas reconnect also fails", async () => {
   const brokenDb1 = makeFailingDb(() => new Error("connect ECONNREFUSED 159.41.183.93:27017"));
   const brokenDb2 = makeFailingDb(() => new Error("connect ECONNREFUSED 159.41.183.93:27017"));
-  const fallbackDb = makeHealthyDb("local-fallback");
 
-  const seenForceFlags: boolean[] = [];
-  const db = createResilientDbWrapper(brokenDb1, async (_err, _failedDb, forceFallback) => {
-    seenForceFlags.push(forceFallback);
-    return forceFallback ? fallbackDb : brokenDb2;
-  });
+  let recoverCalls = 0;
+  let unrecoverableCalls = 0;
+  const db = createResilientDbWrapper(
+    brokenDb1,
+    async () => {
+      recoverCalls += 1;
+      return brokenDb2;
+    },
+    () => {
+      unrecoverableCalls += 1;
+    }
+  );
 
-  const rows = await db.collection("chats").aggregate([]).toArray();
-  assert.deepEqual(seenForceFlags, [false, true]);
-  assert.equal((rows[0] as { source?: string }).source, "local-fallback");
+  await assert.rejects(() => db.collection("chats").aggregate([]).toArray(), /ECONNREFUSED/);
+  assert.equal(recoverCalls, 1);
+  assert.equal(unrecoverableCalls, 1);
+});
+
+test("createResilientDbWrapper notifies onUnrecoverableError when recover itself throws", async () => {
+  const brokenDb = makeFailingDb(() => new Error("Server selection timed out after 15000 ms"));
+  let unrecoverableCalls = 0;
+
+  const db = createResilientDbWrapper(
+    brokenDb,
+    async () => {
+      throw new Error("MongoDB Atlas unreachable");
+    },
+    () => {
+      unrecoverableCalls += 1;
+    }
+  );
+
+  await assert.rejects(() => db.collection("users").insertOne({ email: "a@b.com" }), /unreachable/);
+  assert.equal(unrecoverableCalls, 1);
 });
 
 test("createResilientDbWrapper rethrows application-level errors without switching to fallback", async () => {

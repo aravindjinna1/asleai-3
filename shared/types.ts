@@ -152,7 +152,7 @@ export interface BookmarkItem {
 }
 
 export interface DbStatusInfo {
-  mode: "connecting" | "atlas" | "local-fallback";
+  mode: "connecting" | "atlas" | "unavailable";
   database: string;
   atlasError: string | null;
 }

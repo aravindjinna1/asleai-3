@@ -83,7 +83,10 @@ export function useLiveStorefront() {
         cache: "no-store",
         headers: { "Cache-Control": "no-cache" }
       });
-      if (!res.ok) return;
+      if (!res.ok) {
+        setLoading(false);
+        return;
+      }
       const json = (await res.json()) as {
         ok?: boolean;
         cards?: PricingPlan[];

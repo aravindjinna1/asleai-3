@@ -54,24 +54,25 @@ export function formatShortDbError(err: unknown): string {
 
 export function createResilientDbWrapper(
   initialRawDb: DbLike,
-  recover: (err: unknown, failedDb: DbLike, forceFallback: boolean) => Promise<DbLike>
+  recover: (err: unknown, failedDb: DbLike) => Promise<DbLike>,
+  onUnrecoverableError?: (err: unknown) => void
 ): DbLike {
   let currentRawDb: DbLike = initialRawDb;
   let inflightRecovery: Promise<DbLike> | null = null;
 
-  async function getRecoveredDb(
-    err: unknown,
-    failedDb: DbLike,
-    forceFallback: boolean
-  ): Promise<DbLike> {
-    if (!forceFallback && failedDb !== currentRawDb) {
+  async function getRecoveredDb(err: unknown, failedDb: DbLike): Promise<DbLike> {
+    if (failedDb !== currentRawDb) {
       return currentRawDb;
     }
     if (!inflightRecovery) {
-      inflightRecovery = recover(err, failedDb, forceFallback)
+      inflightRecovery = recover(err, failedDb)
         .then((nextDb) => {
           currentRawDb = nextDb;
           return nextDb;
+        })
+        .catch((recoverErr) => {
+          onUnrecoverableError?.(recoverErr);
+          throw recoverErr;
         })
         .finally(() => {
           inflightRecovery = null;
@@ -86,13 +87,14 @@ export function createResilientDbWrapper(
       return await op(activeDb);
     } catch (err) {
       if (!isMongoConnectivityError(err)) throw err;
-      const recoveredDb = await getRecoveredDb(err, activeDb, false);
+      const recoveredDb = await getRecoveredDb(err, activeDb);
       try {
         return await op(recoveredDb);
       } catch (retryErr) {
-        if (!isMongoConnectivityError(retryErr)) throw retryErr;
-        const fallbackDb = await getRecoveredDb(retryErr, recoveredDb, true);
-        return await op(fallbackDb);
+        if (isMongoConnectivityError(retryErr)) {
+          onUnrecoverableError?.(retryErr);
+        }
+        throw retryErr;
       }
     }
   }

@@ -21,12 +21,12 @@ export async function getHealthStatus(): Promise<HealthReport> {
   let dbHealthy = false;
   try {
     const db = await Promise.race([
-      connectToDatabase(),
+      connectToDatabase().catch(() => null),
       new Promise<null>((resolve) => setTimeout(() => resolve(null), 400))
     ]);
     if (db) {
       dbHealthy = await Promise.race([
-        db.ping(),
+        db.ping().catch(() => false),
         new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 400))
       ]);
       dbLatencyMs = Date.now() - start;
