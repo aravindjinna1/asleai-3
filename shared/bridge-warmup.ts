@@ -81,3 +81,90 @@ export function pickIdleSessionKeyToEvict(
   }
   return oldest ? oldest.key : null;
 }
+
+export function isBlankOrNewTabUrl(rawUrl: string | null | undefined): boolean {
+  const normalized = String(rawUrl || "").trim().toLowerCase();
+  if (!normalized) return true;
+  if (
+    normalized === "about:blank" ||
+    normalized.startsWith("about:blank#") ||
+    normalized === "about:newtab" ||
+    normalized === "about:home"
+  ) {
+    return true;
+  }
+  return (
+    normalized.startsWith("chrome://newtab") ||
+    normalized.startsWith("chrome://new-tab-page") ||
+    normalized.startsWith("edge://newtab") ||
+    normalized.startsWith("brave://newtab") ||
+    normalized.startsWith("opera://startpage")
+  );
+}
+
+export interface OpenBridgePageCandidate<TPage = unknown> {
+  page: TPage;
+  url: string;
+  closed?: boolean;
+  claimed?: boolean;
+}
+
+export interface ProviderPageSelectionPlan<TPage = unknown> {
+  action: "reuse-origin" | "reuse-blank" | "create-new";
+  page: TPage | null;
+  blankPagesToClose: TPage[];
+}
+
+export function planProviderPageSelection<TPage = unknown>(
+  candidates: readonly OpenBridgePageCandidate<TPage>[],
+  providerOrigin: string,
+  options: {
+    allowExistingOrigin?: boolean;
+    closeExtraBlankPages?: boolean;
+  } = {}
+): ProviderPageSelectionPlan<TPage> {
+  const open = candidates.filter((c) => !c.closed);
+  const allowExistingOrigin = options.allowExistingOrigin !== false;
+  const closeExtraBlankPages = options.closeExtraBlankPages !== false;
+
+  const collectExtraBlanks = (chosenPage: TPage | null): TPage[] => {
+    if (!closeExtraBlankPages) return [];
+    const toClose: TPage[] = [];
+    for (const c of open) {
+      if (c.page === chosenPage || c.claimed) continue;
+      if (isBlankOrNewTabUrl(c.url)) {
+        toClose.push(c.page);
+      }
+    }
+    return toClose;
+  };
+
+  if (allowExistingOrigin && providerOrigin) {
+    const originMatch = open.find(
+      (c) => !c.claimed && String(c.url || "").startsWith(providerOrigin)
+    );
+    if (originMatch) {
+      return {
+        action: "reuse-origin",
+        page: originMatch.page,
+        blankPagesToClose: collectExtraBlanks(originMatch.page)
+      };
+    }
+  }
+
+  const blankMatch = open.find((c) => !c.claimed && isBlankOrNewTabUrl(c.url));
+  if (blankMatch) {
+    return {
+      action: "reuse-blank",
+      page: blankMatch.page,
+      blankPagesToClose: collectExtraBlanks(blankMatch.page)
+    };
+  }
+
+  return {
+    action: "create-new",
+    page: null,
+    blankPagesToClose: collectExtraBlanks(null)
+  };
+}
+

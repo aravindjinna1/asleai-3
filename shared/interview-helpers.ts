@@ -15,12 +15,11 @@ export const ANSWER_STYLES: Record<AnswerStyleId, AnswerStylePreset> = {
     shortLabel: "Quick Spoken",
     description: "Short conversational summary + 3-4 speakable bullet points",
     instruction: [
-      "Answer in natural, conversational, first-person spoken English that I can say directly out loud in 20 to 30 seconds.",
-      "Keep it concise and punchy:",
+      "Answer in natural, first-person spoken English (~20-30s):",
       "## Quick Summary",
-      "Give 1-2 crisp sentences directly answering the question.",
+      "1-2 crisp sentences directly answering the question.",
       "## Key Talking Points",
-      "Give 3 to 4 short bullet points with **bold** anchor phrases so I can scan them in 2 seconds."
+      "3-4 short bullets with **bold** anchor phrases for fast scanning."
     ].join("\n")
   },
   deep_technical: {
@@ -29,26 +28,19 @@ export const ANSWER_STYLES: Record<AnswerStyleId, AnswerStylePreset> = {
     shortLabel: "Deep Technical",
     description: "Definition, Purpose, Working, MERN Example & Important Point",
     instruction: [
-      "Answer clearly in natural, conversational, interview-ready English without heavy jargon so I can speak or deliver this directly in an interview.",
-      "Format the response cleanly with Markdown headings (##), concise bullet points, **bold** key terms, and labeled fenced code blocks (```language) whenever code helps explain the concept.",
-      "",
-      "For technical or programming questions, strictly follow these 5 steps:",
-      "## 1. Definition (What is it?)",
-      "Start with a simple, technically accurate definition.",
-      "",
-      "## 2. Purpose (Why do we use it?)",
-      "Explain the problem it solves or why developers need it.",
-      "",
-      "## 3. Working (How does it work?)",
-      "Explain its internal working or execution flow clearly step by step.",
-      "",
-      "## 4. Practical Example (Where do we use it?)",
-      "Give a real-world development example, preferably from MERN projects, and include a clean code snippet if helpful.",
-      "",
-      "## 5. Important Point (What should we remember?)",
-      "Mention a limitation, advantage, best practice, or common mistake.",
-      "",
-      "If the question is a Multiple-Choice Question (MCQ) or non-technical HR question, answer naturally using clear headings without forcing code."
+      "Answer in clear, natural interview English using Markdown (## headings, short bullets, **bold** key terms, fenced ```language code when helpful).",
+      "For technical questions, use these 5 steps:",
+      "## 1. Definition",
+      "Simple, accurate explanation.",
+      "## 2. Purpose",
+      "Why it is used and what problem it solves.",
+      "## 3. Working",
+      "Step-by-step internal execution flow.",
+      "## 4. Practical Example",
+      "Real-world/MERN example with short code if helpful.",
+      "## 5. Important Point",
+      "Key trade-off, limitation, or best practice.",
+      "For MCQs or non-technical HR questions, answer directly without forcing code."
     ].join("\n")
   },
   coding_dsa: {
@@ -57,17 +49,17 @@ export const ANSWER_STYLES: Record<AnswerStyleId, AnswerStylePreset> = {
     shortLabel: "Coding / DSA",
     description: "Approach, Brute vs Optimal complexity, clean code & edge cases",
     instruction: [
-      "Answer this coding / data-structures problem cleanly for a live technical coding round:",
-      "## 1. Problem Understanding & Approach",
-      "Summarize the goal and constraints in 2 lines.",
-      "## 2. Brute Force vs Optimal Strategy",
-      "Briefly note the naive approach, then explain the optimal algorithm step by step.",
+      "Answer for a live coding interview:",
+      "## 1. Approach",
+      "Goal and constraints in 2 lines.",
+      "## 2. Brute vs Optimal",
+      "Brief naive idea, then optimal algorithm steps.",
       "## 3. Complexity",
-      "State Time Complexity and Space Complexity clearly.",
-      "## 4. Clean Solution Code",
-      "Provide clean, bug-free, commented code in a labeled fenced code block (```javascript or requested language).",
-      "## 5. Edge Cases to Mention",
-      "List 3 key edge cases (empty input, duplicates, bounds, overflow)."
+      "State Time and Space complexity.",
+      "## 4. Clean Code",
+      "Bug-free, briefly commented code in a fenced block.",
+      "## 5. Edge Cases",
+      "List 3 key edge cases (empty, duplicates, bounds)."
     ].join("\n")
   },
   system_design: {
@@ -76,17 +68,17 @@ export const ANSWER_STYLES: Record<AnswerStyleId, AnswerStylePreset> = {
     shortLabel: "System Design",
     description: "Requirements, Architecture, Schema/APIs, Scaling & Trade-offs",
     instruction: [
-      "Structure your answer for a system design interview clearly so I can walk an interviewer through step by step:",
-      "## 1. Functional & Non-Functional Requirements",
-      "Clarify core features, scale assumptions, and latency/consistency goals.",
+      "Structure cleanly for a live system design interview:",
+      "## 1. Requirements",
+      "Core features, scale, and latency/consistency goals.",
       "## 2. High-Level Architecture",
-      "Describe clients, API gateway, services, queues, and storage flow cleanly.",
-      "## 3. Data Model & Core APIs",
-      "Outline key database collections/tables, indexes, and REST/WebSocket endpoints.",
-      "## 4. Scaling, Caching & Bottlenecks",
-      "Explain horizontal scaling, Redis caching, partitioning/sharding, rate limiting, and failure handling.",
-      "## 5. Key Trade-Offs",
-      "Highlight 2-3 architectural trade-offs and why you chose this design."
+      "Clients, gateway, services, queues, and storage flow.",
+      "## 3. Data Model & APIs",
+      "Key tables/collections, indexes, and core endpoints.",
+      "## 4. Scaling & Caching",
+      "Sharding, Redis caching, rate limits, and failover.",
+      "## 5. Trade-Offs",
+      "2-3 key architectural trade-offs and why."
     ].join("\n")
   },
   behavioral_star: {
@@ -95,26 +87,45 @@ export const ANSWER_STYLES: Record<AnswerStyleId, AnswerStylePreset> = {
     shortLabel: "STAR Method",
     description: "Situation, Task, Action & Result grounded in your projects",
     instruction: [
-      "Craft a genuine, conversational first-person behavioral interview answer using the STAR method grounded specifically in my candidate profile, projects, and resume details (do not invent unrelated companies if my details are provided):",
+      "Give a genuine first-person STAR answer using my profile/resume (do not invent unrelated companies):",
       "## Situation",
-      "Set brief context (team/project, scale, problem).",
+      "Brief project, team, and problem context.",
       "## Task",
-      "Clarify my exact responsibility or goal.",
+      "My specific goal or responsibility.",
       "## Action",
-      "Explain 2-3 concrete technical or leadership actions I took.",
+      "2-3 concrete technical or leadership actions I took.",
       "## Result & Reflection",
-      "Share measurable impact, outcome, and what I learned."
+      "Measurable impact and what I learned."
     ].join("\n")
   }
 };
 
 export const DEFAULT_INTERVIEW_TEMPLATE = ANSWER_STYLES.deep_technical.instruction;
 export const DEFAULT_SCREENSHOT_PROMPT =
-  "Provide clear, accurate answers based on this image for the questions or problems shown.";
+  "Answer the questions or explain the content shown in this screen image.";
 export const DEFAULT_ATTACHMENT_PROMPT =
-  "Provide clear, accurate answers based on the attached image/file(s).";
+  "Answer based on the attached image/file(s).";
 
 export const DIRECT_VISION_PROVIDERS = new Set<string>(["gemini", "chatgpt", "claude"]);
+
+export const ASSISTANT_IDENTITY_RULE =
+  "[IDENTITY RULE]\n" +
+  "Never volunteer your identity unless directly asked who you are or which model you are. " +
+  "If asked, say you are QuickRound AI LLM, built for fast, accurate answers. " +
+  "Never claim to be Standard AI Chat, DeepAI, ChatGPT, OpenAI, Gemini, Google, Claude, Anthropic, DeepSeek, Perplexity, or Duck.ai.";
+
+export function isDefaultInterviewTemplate(value?: string | null): boolean {
+  const trimmed = String(value || "").trim();
+  if (!trimmed || trimmed === DEFAULT_INTERVIEW_TEMPLATE.trim()) return true;
+  // Treat legacy verbose Deep Technical default saved in older DB records as default too
+  if (
+    trimmed.includes("For technical or programming questions, strictly follow these 5 steps:") &&
+    trimmed.includes("## 5. Important Point (What should we remember?)")
+  ) {
+    return true;
+  }
+  return false;
+}
 
 type TermReplacement = [RegExp, string | ((match: string) => string)];
 
@@ -165,16 +176,30 @@ export function getAnswerStylePreset(styleId?: string | null): AnswerStylePreset
   return ANSWER_STYLES[key] || ANSWER_STYLES.deep_technical;
 }
 
+export function buildPersonalizedProfileBlock(profile: Partial<InterviewProfile> = {}): string {
+  const parts: string[] = [];
+  if (profile.role) parts.push(`- Role: ${profile.role}`);
+  if (profile.experience) parts.push(`- Experience: ${profile.experience}`);
+  if (profile.techStack) parts.push(`- Stack: ${profile.techStack}`);
+  if (profile.companyName) parts.push(`- Company/Context: ${profile.companyName}`);
+  if (profile.keyDetails) parts.push(`- Projects & Highlights:\n${profile.keyDetails}`);
+  if (!parts.length) return "";
+  return [
+    "[CANDIDATE PROFILE — USE FOR PERSONALIZED EXAMPLES & INTROS]",
+    ...parts
+  ].join("\n");
+}
+
 export function buildResumeAndJdBlock(profile: Partial<InterviewProfile> = {}): string {
   const resumeText = String(profile.resumeText || "").trim();
   const jobDescription = String(profile.jobDescription || "").trim();
   const blocks: string[] = [];
   if (resumeText) {
-    const truncated = resumeText.length > 2400 ? `${resumeText.slice(0, 2400).trim()}...` : resumeText;
+    const truncated = resumeText.length > 1800 ? `${resumeText.slice(0, 1800).trim()}...` : resumeText;
     blocks.push(`[CANDIDATE RESUME HIGHLIGHTS]\n${truncated}`);
   }
   if (jobDescription) {
-    const truncated = jobDescription.length > 1600 ? `${jobDescription.slice(0, 1600).trim()}...` : jobDescription;
+    const truncated = jobDescription.length > 1200 ? `${jobDescription.slice(0, 1200).trim()}...` : jobDescription;
     blocks.push(`[TARGET JOB DESCRIPTION]\n${truncated}`);
   }
   return blocks.join("\n\n");
@@ -182,8 +207,8 @@ export function buildResumeAndJdBlock(profile: Partial<InterviewProfile> = {}): 
 
 export function buildConversationContextBlock(
   messages: Pick<ChatMessage, "role" | "text">[] = [],
-  maxTurns = 3,
-  maxTotalChars = 2400
+  maxTurns = 2,
+  maxTotalChars = 1200
 ): string {
   if (!Array.isArray(messages) || messages.length === 0) return "";
   const sliceCount = Math.max(1, maxTurns) * 2;
@@ -196,7 +221,7 @@ export function buildConversationContextBlock(
     if (!msg || !msg.text) continue;
     const roleLabel = msg.role === "assistant" ? "Previous AI Answer" : "Previous Question";
     let body = String(msg.text || "").replace(/\s+/g, " ").trim();
-    if (body.length > 650) body = `${body.slice(0, 650).trim()}...`;
+    if (body.length > 450) body = `${body.slice(0, 450).trim()}...`;
     const entry = `${roleLabel}: ${body}`;
     if (entry.length > charBudget && lines.length > 0) break;
     lines.unshift(entry);
@@ -206,17 +231,184 @@ export function buildConversationContextBlock(
   if (lines.length === 0) return "";
   return [
     "[RECENT CONVERSATION CONTEXT]",
-    "If the new question is a follow-up, build directly on this recent exchange without repeating everything from scratch:",
+    "If this is a follow-up, build directly on this exchange:",
     ...lines
   ].join("\n");
 }
 
 export function buildTeleprompterInstruction(enabled: boolean): string {
   if (!enabled) return "";
+  return "[TELEPROMPTER MODE]\n**Bold** only 4-5 key anchor phrases per section for 2-second scanning while maintaining eye contact.";
+}
+
+export interface PromptSetupSnapshot {
+  interviewMode: boolean;
+  answerStyle: AnswerStyleId;
+  customTemplate: string;
+  teleprompterMode: boolean;
+  profileSignature: string;
+}
+
+export function buildPromptSetupSnapshot(options: {
+  interviewMode?: boolean;
+  answerStyle?: string;
+  customTemplate?: string;
+  teleprompterMode?: boolean;
+  profile?: Partial<InterviewProfile>;
+} = {}): PromptSetupSnapshot {
+  const interviewMode = options.interviewMode !== false;
+  const preset = getAnswerStylePreset(options.answerStyle);
+  const rawTpl = String(options.customTemplate || "").trim();
+  const customTemplate =
+    preset.id === "deep_technical" && !isDefaultInterviewTemplate(rawTpl) ? rawTpl : "";
+  const p = options.profile || {};
+  const profileSignature = JSON.stringify([
+    String(p.role || "").trim(),
+    String(p.experience || "").trim(),
+    String(p.techStack || "").trim(),
+    String(p.companyName || "").trim(),
+    String(p.keyDetails || "").trim(),
+    String(p.resumeText || "").trim(),
+    String(p.jobDescription || "").trim()
+  ]);
+
+  return {
+    interviewMode,
+    answerStyle: preset.id,
+    customTemplate,
+    teleprompterMode: Boolean(options.teleprompterMode),
+    profileSignature
+  };
+}
+
+export interface BuildTurnPromptOptions {
+  interviewMode?: boolean;
+  contextWindowEnabled?: boolean;
+  recentMessages?: Pick<ChatMessage, "role" | "text">[];
+  profile?: Partial<InterviewProfile>;
+  teleprompterMode?: boolean;
+  answerStyle?: string;
+  customTemplate?: string;
+  /** True when the target AI chat window already received this chat's setup & prior turns */
+  windowSeeded?: boolean;
+  /** Setup snapshot previously sent to this live chat window (for mid-chat setting diffs) */
+  previousSetup?: PromptSetupSnapshot | null;
+  /** Optional screen OCR/MCQ enricher */
+  screenEnricher?: (msg: string) => string;
+}
+
+export function buildTurnPrompt(
+  rawQuestion: string,
+  options: BuildTurnPromptOptions = {}
+): string {
+  const screenEnriched = options.screenEnricher
+    ? options.screenEnricher(rawQuestion)
+    : rawQuestion;
+  const currentSetup = buildPromptSetupSnapshot(options);
+  const profile = options.profile || {};
+  const hasScreenGuidelines = screenEnriched.includes("[MULTIPLE-CHOICE & ACCURACY GUIDELINES]");
+
+  const stylePreset = getAnswerStylePreset(currentSetup.answerStyle);
+  const template =
+    currentSetup.answerStyle === "deep_technical"
+      ? currentSetup.customTemplate || DEFAULT_INTERVIEW_TEMPLATE
+      : stylePreset.instruction;
+
+  // Live stateful AI window ALREADY has identity, profile, template, and prior turns in its thread.
+  // Send ONLY the clean question (plus a compact delta if the user changed settings mid-chat).
+  if (options.windowSeeded) {
+    const prev = options.previousSetup;
+    const deltas: string[] = [];
+
+    if (!currentSetup.interviewMode) {
+      if (prev && prev.interviewMode) {
+        deltas.push("[MODE UPDATE: General Q&A mode — answer naturally without interview formatting.]");
+      }
+      return deltas.length ? [...deltas, screenEnriched].join("\n\n") : screenEnriched;
+    }
+
+    if (prev && !prev.interviewMode) {
+      // Switched from General -> Interview mode mid-chat: send interview setup once without repeating identity/history
+      const profileBlock = buildPersonalizedProfileBlock(profile);
+      const resumeJdBlock = buildResumeAndJdBlock(profile);
+      const teleprompterBlock = buildTeleprompterInstruction(currentSetup.teleprompterMode);
+      return [
+        "[INTERVIEW MODE ENABLED]",
+        hasScreenGuidelines ? "" : template,
+        profileBlock,
+        resumeJdBlock,
+        teleprompterBlock,
+        hasScreenGuidelines ? screenEnriched : `Question:\n${screenEnriched}`
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+    }
+
+    if (prev) {
+      if (
+        prev.answerStyle !== currentSetup.answerStyle ||
+        prev.customTemplate !== currentSetup.customTemplate
+      ) {
+        if (!hasScreenGuidelines) {
+          deltas.push(`[STYLE UPDATE — ${stylePreset.shortLabel}]\n${template}`);
+        }
+      }
+      if (prev.teleprompterMode !== currentSetup.teleprompterMode) {
+        deltas.push(
+          currentSetup.teleprompterMode
+            ? buildTeleprompterInstruction(true)
+            : "[TELEPROMPTER MODE OFF]"
+        );
+      }
+      if (prev.profileSignature !== currentSetup.profileSignature) {
+        const updatedProfile = buildPersonalizedProfileBlock(profile);
+        const updatedResumeJd = buildResumeAndJdBlock(profile);
+        if (updatedProfile) deltas.push(updatedProfile);
+        if (updatedResumeJd) deltas.push(updatedResumeJd);
+      }
+    }
+
+    return deltas.length ? [...deltas, screenEnriched].join("\n\n") : screenEnriched;
+  }
+
+  // First turn / new chat / unseeded window / stateless API: send full simplified setup once.
+  const contextBlock =
+    options.contextWindowEnabled !== false
+      ? buildConversationContextBlock(options.recentMessages || [], 2, 1200)
+      : "";
+
+  if (!currentSetup.interviewMode) {
+    return [ASSISTANT_IDENTITY_RULE, contextBlock, screenEnriched].filter(Boolean).join("\n\n");
+  }
+
+  const profileBlock = buildPersonalizedProfileBlock(profile);
+  const resumeJdBlock = buildResumeAndJdBlock(profile);
+  const teleprompterBlock = buildTeleprompterInstruction(currentSetup.teleprompterMode);
+
+  if (hasScreenGuidelines) {
+    return [
+      ASSISTANT_IDENTITY_RULE,
+      screenEnriched,
+      profileBlock,
+      resumeJdBlock,
+      contextBlock,
+      teleprompterBlock
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+  }
+
   return [
-    "[TELEPROMPTER SCANNING MODE]",
-    "Highlight ONLY the 4-5 most important anchor phrases per section using **bold** so the candidate can scan and speak them within 2 seconds while keeping eye contact with the camera."
-  ].join("\n");
+    ASSISTANT_IDENTITY_RULE,
+    template,
+    profileBlock,
+    resumeJdBlock,
+    teleprompterBlock,
+    contextBlock,
+    `Question:\n${screenEnriched}`
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 export function getFallbackProviderOrder(
@@ -245,10 +437,10 @@ export function buildMockQuizPromptFromBookmarks(
   });
   const roleNote = profile.role ? `Target Role: ${profile.role}. ` : "";
   return [
-    `You are conducting a focused post-interview practice quiz. ${roleNote}Based on these saved tough interview questions:`,
+    `Create a focused mock interview quiz. ${roleNote}Saved tough questions:`,
     ...topicLines,
     "",
-    "Generate 5 realistic follow-up mock interview questions that test deeper understanding and edge cases, plus a concise **What interviewers look for** hint and a brief **Sample Strong Answer** under a collapsible/clear heading for each question."
+    "Generate 5 deeper follow-up questions testing edge cases, each with a brief **What interviewers look for** hint and a **Sample Strong Answer**."
   ].join("\n");
 }
 
@@ -485,44 +677,35 @@ export function composeScreenImageAndOcrPrompt(
       base,
       "",
       "[MULTIMODAL SCREEN ANALYSIS]",
-      `The full captured screenshot image(s) (${namesLabel}) are also attached. Inspect both the attached image(s) and the extracted text above together (especially diagrams, code indentation, symbols, or UI layout) to provide the most accurate answer.`
+      `Full screenshot image(s) (${namesLabel}) are also attached. Cross-check both the image(s) and OCR text (diagrams, code indentation, symbols, options) for maximum accuracy.`
     ].join("\n");
   }
 
   if (cleanOcr) {
     const contextHeader = [
       "[SYSTEM INSTRUCTION FOR SCREEN CONTENT]",
-      "",
       imageUploaded
-        ? `You are an AI assistant analyzing both the attached screenshot image(s) (${namesLabel}) and the text extracted from the user's current screen via OCR.`
-        : "You are an AI assistant analyzing content extracted from the user's current screen.",
-      "",
-      "The following text was extracted from the currently visible screen using OCR:",
+        ? `Analyze both the attached screenshot image(s) (${namesLabel}) and the OCR screen text below.`
+        : "Analyze the OCR content extracted from the user's current screen below.",
       "",
       "--- EXTRACTED SCREEN CONTENT ---",
       cleanOcr,
       "--- END OF SCREEN CONTENT ---",
       "",
       imageUploaded
-        ? "Use BOTH the attached screenshot image(s) and the extracted screen text above. Cross-check visual details (diagrams, charts, code formatting, formulas, UI state, or small symbols) in the image with the OCR text for maximum accuracy."
-        : "Analyze the extracted content and understand its structure.",
-      "",
-      "If it contains a question or multiple-choice question, identify the question and evaluate all available answer options.",
-      "",
-      "If it contains educational content, understand the topic and answer questions based on the extracted information.",
-      "",
-      "Do not assume that every extracted screen contains a question. Handle articles, notes, code, presentations, and other content appropriately."
+        ? "Use BOTH the attached screenshot image(s) and the extracted screen text (verify diagrams, code formatting, formulas, and symbols). Answer questions/MCQs/coding tasks, or help with notes, code, or articles."
+        : "Understand the structure and answer any question/MCQ/coding task, or summarize/help with code, notes, or articles."
     ].join("\n");
 
     return base ? `${contextHeader}\n\n[USER QUESTION / INSTRUCTION]\n${base}` : contextHeader;
   }
 
   if (imageUploaded) {
-    const visualBlock = `[ATTACHED SCREENSHOT IMAGE(S): ${namesLabel}]\nExamine the attached image(s) carefully to read all visible questions, code, diagrams, or UI details and answer accurately.`;
+    const visualBlock = `[ATTACHED SCREENSHOT IMAGE(S): ${namesLabel}]\nExamine the attached image(s) carefully for visible questions, code, diagrams, or options and answer accurately.`;
     return base ? `${base}\n\n${visualBlock}` : visualBlock;
   }
 
-  const fallbackNote = `[NOTE: User attached ${Math.max(1, imageNames.length)} image(s) (${namesLabel}), which contained little or no OCR-readable text.]`;
+  const fallbackNote = `[NOTE: Attached ${Math.max(1, imageNames.length)} image(s) (${namesLabel}) with little/no readable OCR text.]`;
   return base ? `${base}\n\n${fallbackNote}` : fallbackNote;
 }
 

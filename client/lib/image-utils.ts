@@ -58,22 +58,11 @@ export async function imageFileOrBlobToPngDataUrl(blob: Blob): Promise<string> {
 export function buildScreenContextForInput(extractedText: string, existingValue: string): string {
   const systemBlock = [
     "[SYSTEM INSTRUCTION FOR SCREEN CONTENT]",
-    "",
-    "You are an AI assistant analyzing content extracted from the user's current screen.",
-    "",
-    "The following text was extracted from the currently visible screen using OCR:",
+    "Analyze the OCR content from the user's current screen below. Answer any question, MCQ, or coding task; otherwise help with the code, notes, or article.",
     "",
     "--- EXTRACTED SCREEN CONTENT ---",
     extractedText,
-    "--- END OF SCREEN CONTENT ---",
-    "",
-    "Analyze the extracted content and understand its structure.",
-    "",
-    "If it contains a question or multiple-choice question, identify the question and evaluate all available answer options.",
-    "",
-    "If it contains educational content, understand the topic and answer questions based on the extracted information.",
-    "",
-    "Do not assume that every extracted screen contains a question. Handle articles, notes, code, presentations, and other content appropriately."
+    "--- END OF SCREEN CONTENT ---"
   ].join("\n");
 
   const rawExisting = (existingValue || "").trim();

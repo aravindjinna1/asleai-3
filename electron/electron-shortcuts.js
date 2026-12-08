@@ -465,11 +465,243 @@ function buildRestoreFloaterWindowOptions({ preloadPath, initialBounds = null })
   return options;
 }
 
+const AUTH_POPUP_DEFAULT_SIZE = {
+  width: 520,
+  height: 700
+};
+
+const AUTH_POPUP_HEADER_HEIGHT = 34;
+
+function parseSafeHttpsUrl(rawUrl) {
+  const input = String(rawUrl || "").trim();
+  if (!input) return null;
+  try {
+    const parsed = new URL(input);
+    return parsed.protocol === "https:" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function isFirebaseAuthHandlerUrl(rawUrl) {
+  const parsed = parseSafeHttpsUrl(rawUrl);
+  if (!parsed) return false;
+  const host = parsed.hostname.toLowerCase();
+  const isFirebaseHost = host.endsWith(".firebaseapp.com") || host.endsWith(".web.app");
+  return isFirebaseHost && parsed.pathname.startsWith("/__/auth/");
+}
+
+function isPaymentPopupUrl(rawUrl) {
+  const parsed = parseSafeHttpsUrl(rawUrl);
+  if (!parsed) return false;
+  const host = parsed.hostname.toLowerCase();
+  return host === "checkout.razorpay.com" || host === "api.razorpay.com";
+}
+
+function resolveAuthPopupBrandSubtitle(rawUrl) {
+  if (isPaymentPopupUrl(rawUrl)) {
+    return "Secure Checkout";
+  }
+  return "Google Sign-In";
+}
+
+function resolveAuthPopupTitle(rawUrl) {
+  return `Quick Round AI — ${resolveAuthPopupBrandSubtitle(rawUrl)}`;
+}
+
+function buildAuthPopupBounds({
+  parentBounds = null,
+  workArea = { x: 0, y: 0, width: 1280, height: 800 },
+  defaultSize = AUTH_POPUP_DEFAULT_SIZE
+} = {}) {
+  const minX = Number(workArea?.x || 0);
+  const minY = Number(workArea?.y || 0);
+  const areaW = Math.max(360, Number(workArea?.width || 1280));
+  const areaH = Math.max(460, Number(workArea?.height || 800));
+  const width = Math.max(360, Math.min(areaW - 16, Math.round(Number(defaultSize?.width || AUTH_POPUP_DEFAULT_SIZE.width))));
+  const height = Math.max(460, Math.min(areaH - 24, Math.round(Number(defaultSize?.height || AUTH_POPUP_DEFAULT_SIZE.height))));
+  const maxX = minX + areaW - width;
+  const maxY = minY + areaH - height;
+
+  const hasParent =
+    parentBounds &&
+    Number.isFinite(Number(parentBounds.x)) &&
+    Number.isFinite(Number(parentBounds.y)) &&
+    Number(parentBounds.width) > 0 &&
+    Number(parentBounds.height) > 0;
+
+  const rawX = hasParent
+    ? Number(parentBounds.x) + Math.round((Number(parentBounds.width) - width) / 2)
+    : minX + Math.round((areaW - width) / 2);
+  const rawY = hasParent
+    ? Number(parentBounds.y) + Math.round((Number(parentBounds.height) - height) / 2)
+    : minY + Math.round((areaH - height) / 2);
+
+  return {
+    x: Math.round(Math.max(minX, Math.min(maxX, rawX))),
+    y: Math.round(Math.max(minY, Math.min(maxY, rawY))),
+    width,
+    height
+  };
+}
+
+function buildAuthPopupWindowOptions({
+  parent = undefined,
+  parentBounds = null,
+  workArea = { x: 0, y: 0, width: 1280, height: 800 },
+  platform = process.platform,
+  iconPath,
+  initialUrl = ""
+} = {}) {
+  const bounds = buildAuthPopupBounds({ parentBounds, workArea });
+  const isMac = platform === "darwin";
+
+  const options = {
+    title: resolveAuthPopupTitle(initialUrl),
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
+    minWidth: 380,
+    minHeight: 480,
+    show: true,
+    skipTaskbar: true,
+    backgroundColor: "#0e1016",
+    autoHideMenuBar: true,
+    minimizable: false,
+    maximizable: false,
+    resizable: true,
+    roundedCorners: true,
+    titleBarStyle: isMac ? "hiddenInset" : "hidden",
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true
+    }
+  };
+
+  if (parent) {
+    options.parent = parent;
+  }
+  if (iconPath) {
+    options.icon = iconPath;
+  }
+  if (!isMac) {
+    options.titleBarOverlay = {
+      color: "#0e1016",
+      symbolColor: "#cbd5e1",
+      height: AUTH_POPUP_HEADER_HEIGHT
+    };
+  }
+
+  return options;
+}
+
+function buildAuthPopupCustomCss({ url = "", platform = process.platform } = {}) {
+  const isMac = platform === "darwin";
+  const subtitle = resolveAuthPopupBrandSubtitle(url);
+  const headerLabel = `Quick Round AI  ·  ${subtitle}`;
+  const headerPadding = isMac ? "0 18px 0 88px" : "0 138px 0 34px";
+  const dotPosition = isMac ? "74px 17px" : "18px 17px";
+
+  const baseCss = `
+html {
+  padding-top: ${AUTH_POPUP_HEADER_HEIGHT}px !important;
+  box-sizing: border-box !important;
+  min-height: 100% !important;
+  background-color: #0e1016 !important;
+  accent-color: #7c3aed !important;
+}
+html::before {
+  content: "${headerLabel}" !important;
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  height: ${AUTH_POPUP_HEADER_HEIGHT}px !important;
+  z-index: 2147483647 !important;
+  display: flex !important;
+  align-items: center !important;
+  padding: ${headerPadding} !important;
+  box-sizing: border-box !important;
+  background-color: #0e1016 !important;
+  background-image:
+    radial-gradient(circle at ${dotPosition}, #c4b5fd 0px, #7c3aed 4px, rgba(167, 139, 250, 0.35) 6.5px, transparent 8.5px),
+    linear-gradient(90deg, #0e1016 0%, #151426 55%, #0e1016 100%) !important;
+  border-bottom: 1px solid rgba(167, 139, 250, 0.22) !important;
+  color: #cbd5e1 !important;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.01em !important;
+  line-height: ${AUTH_POPUP_HEADER_HEIGHT}px !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  -webkit-app-region: drag !important;
+  user-select: none !important;
+  pointer-events: auto !important;
+}
+::-webkit-scrollbar {
+  width: 7px !important;
+  height: 7px !important;
+}
+::-webkit-scrollbar-track {
+  background: #0e1016 !important;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(167, 139, 250, 0.34) !important;
+  border-radius: 999px !important;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(167, 139, 250, 0.62) !important;
+}
+`.trim();
+
+  if (!isFirebaseAuthHandlerUrl(url)) {
+    return baseCss;
+  }
+
+  return `${baseCss}
+html,
+body {
+  margin: 0 !important;
+  min-height: 100% !important;
+  background: radial-gradient(circle at 50% 0%, rgba(139, 92, 246, 0.18), #0b1120 68%) !important;
+  color: #eef2fb !important;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+}
+body::after {
+  content: "Quick Round AI\\A Connecting securely with Google..." !important;
+  white-space: pre-line !important;
+  position: fixed !important;
+  top: 52% !important;
+  left: 50% !important;
+  transform: translate(-50%, -50%) !important;
+  width: min(320px, calc(100% - 40px)) !important;
+  padding: 24px 22px !important;
+  border-radius: 18px !important;
+  background: rgba(17, 24, 39, 0.88) !important;
+  border: 1px solid rgba(167, 139, 250, 0.26) !important;
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.45) !important;
+  text-align: center !important;
+  font-size: 13.5px !important;
+  font-weight: 500 !important;
+  line-height: 1.65 !important;
+  color: #cbd5e1 !important;
+  pointer-events: none !important;
+}
+`;
+}
+
 module.exports = {
   REPEATABLE_SHORTCUT_ACTIONS,
   GLOBAL_SHORTCUT_BINDINGS,
   SQUARE_WORKSPACE_WINDOW_SIZE,
   RESTORE_FLOATER_SIZE,
+  AUTH_POPUP_DEFAULT_SIZE,
+  AUTH_POPUP_HEADER_HEIGHT,
   resolveBeforeInputShortcut,
   shouldSkipShortcutDispatch,
   clampVisibleWindowOpacity,
@@ -484,6 +716,13 @@ module.exports = {
   buildDefaultRestoreFloaterBounds,
   computeDraggedFloaterBounds,
   buildRestoreFloaterWindowOptions,
+  isFirebaseAuthHandlerUrl,
+  isPaymentPopupUrl,
+  resolveAuthPopupBrandSubtitle,
+  resolveAuthPopupTitle,
+  buildAuthPopupBounds,
+  buildAuthPopupWindowOptions,
+  buildAuthPopupCustomCss,
   parseNativeWindowHandle,
   buildWin32ToolWindowScript
 };

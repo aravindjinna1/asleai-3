@@ -4,13 +4,16 @@ import {
   DEFAULT_ATTACHMENT_PROMPT,
   DIRECT_VISION_PROVIDERS,
   buildHistoryDisplayText,
+  buildPromptSetupSnapshot,
   buildQuickRoundIdentityResponse,
   composeScreenImageAndOcrPrompt,
   formatTextAttachmentsBlock,
   getFallbackProviderOrder,
   isDirectIdentityQuestion,
   normalizeIncomingAttachments,
-  sanitizeAssistantIdentityText
+  sanitizeAssistantIdentityText,
+  type NormalizedImageAttachment,
+  type PromptSetupSnapshot
 } from "../../shared/interview-helpers";
 import { resolveBridgeSessionKey } from "../../shared/bridge-warmup";
 import type { BrowserId, ProviderId } from "../../shared/types";
@@ -30,14 +33,17 @@ import {
   getBrowserBridgeFailureMessage,
   getBrowserConnectionMeta,
   getProviderPage,
+  getProviderWindowSeedState,
   isBridgeBusy,
   isHeadlessCloudEnv,
   isOcrBusy,
+  markProviderWindowSeeded,
   prewarmBrowserBridge,
   releaseBridgeSession,
   runDirectApiProvider,
   setBridgeBusy,
-  setOcrBusy
+  setOcrBusy,
+  type BuildFinalPromptOptions
 } from "../services/ai-providers.service";
 import { extractTextFromImageBuffer, prewarmOcrWorker } from "../services/ocr.service";
 import { getSpeechEngineInfo, transcribePcm16 } from "../services/speech.service";
@@ -48,6 +54,73 @@ const PROVIDER_ERROR_MSG =
   "Choose Gemini, ChatGPT, DeepSeek, Claude, Duck.ai, DeepAI, or Perplexity.";
 
 let ocrQueue: Promise<unknown> = Promise.resolve();
+
+function createProviderPromptBuilders(
+  basePromptWithFiles: string,
+  imageAttachments: NormalizedImageAttachment[],
+  eagerOcrPromise: Promise<string>,
+  promptOptions: BuildFinalPromptOptions,
+  activeChatId: string,
+  sessionKey: string
+) {
+  const cachedOcrPrompts = new Map<string, string>();
+
+  const getStrategyForProvider = (candKey: ProviderId, directApiMode: boolean) => {
+    if (directApiMode) {
+      return { windowSeeded: false, previousSetup: null as PromptSetupSnapshot | null, startFreshChat: false };
+    }
+    const seed = getProviderWindowSeedState(sessionKey, candKey);
+    const windowSeeded = Boolean(seed && seed.chatId === activeChatId);
+    const startFreshChat = Boolean(seed && seed.chatId !== activeChatId);
+    return {
+      windowSeeded,
+      previousSetup: windowSeeded ? seed!.setup : null,
+      startFreshChat
+    };
+  };
+
+  const buildVisionPrompt = (candKey: ProviderId, directApiMode: boolean) => {
+    const strategy = getStrategyForProvider(candKey, directApiMode);
+    return {
+      ...strategy,
+      prompt: buildFinalPrompt(basePromptWithFiles, {
+        ...promptOptions,
+        windowSeeded: strategy.windowSeeded,
+        previousSetup: strategy.previousSetup
+      })
+    };
+  };
+
+  const getQuestionWithOcrForProvider = async (
+    candKey: ProviderId,
+    directApiMode: boolean,
+    imageUploaded = false
+  ): Promise<string> => {
+    const strategy = getStrategyForProvider(candKey, directApiMode);
+    const cacheKey = `${candKey}:${directApiMode ? "api" : "bridge"}:${strategy.windowSeeded ? "seeded" : "full"}:${imageUploaded ? "img" : "ocr"}`;
+    const cached = cachedOcrPrompts.get(cacheKey);
+    if (cached !== undefined) return cached;
+    const extractedText = await eagerOcrPromise;
+    const combinedRaw =
+      imageAttachments.length > 0
+        ? composeScreenImageAndOcrPrompt(
+            basePromptWithFiles,
+            extractedText,
+            imageAttachments.map((a) => a.name),
+            { imageUploaded }
+          )
+        : basePromptWithFiles;
+    const built = buildFinalPrompt(combinedRaw, {
+      ...promptOptions,
+      windowSeeded: strategy.windowSeeded,
+      previousSetup: strategy.previousSetup
+    });
+    cachedOcrPrompts.set(cacheKey, built);
+    return built;
+  };
+
+  return { buildVisionPrompt, getQuestionWithOcrForProvider };
+}
 
 export async function bridgeStatusController(req: Request, res: Response): Promise<void> {
   const sessionKey = resolveBridgeSessionKey({ userId: req.user?.userId });
@@ -350,26 +423,7 @@ export async function chatStreamController(req: Request, res: Response): Promise
     teleprompterMode
   };
 
-  const questionForVision = buildFinalPrompt(basePromptWithFiles, promptOptions);
-  const cachedOcrPrompts = new Map<boolean, string>();
-  const getQuestionWithOcr = async (imageUploaded = false): Promise<string> => {
-    const cached = cachedOcrPrompts.get(imageUploaded);
-    if (cached !== undefined) return cached;
-    const extractedText = await eagerOcrPromise;
-    const combinedRaw =
-      imageAttachments.length > 0
-        ? composeScreenImageAndOcrPrompt(
-            basePromptWithFiles,
-            extractedText,
-            imageAttachments.map((a) => a.name),
-            { imageUploaded }
-          )
-        : basePromptWithFiles;
-    const built = buildFinalPrompt(combinedRaw, promptOptions);
-    cachedOcrPrompts.set(imageUploaded, built);
-    return built;
-  };
-
+  const currentSetup = buildPromptSetupSnapshot(promptOptions);
   const historyText = buildHistoryDisplayText(rawQuestion, attachmentNames);
   const savedUser = await appendChatMessageRepo({
     userId: req.user!.userId,
@@ -379,6 +433,15 @@ export async function chatStreamController(req: Request, res: Response): Promise
     provider: providerKey
   });
   const activeChatId = savedUser.chatId;
+  const streamSessionKey = resolveBridgeSessionKey({ userId: req.user?.userId });
+  const { buildVisionPrompt, getQuestionWithOcrForProvider } = createProviderPromptBuilders(
+    basePromptWithFiles,
+    imageAttachments,
+    eagerOcrPromise,
+    promptOptions,
+    activeChatId,
+    streamSessionKey
+  );
 
   const abortController = new AbortController();
   req.on("aborted", () => {
@@ -471,8 +534,8 @@ export async function chatStreamController(req: Request, res: Response): Promise
         const supportsNativeVision = DIRECT_VISION_PROVIDERS.has(candKey);
         const promptToSend =
           imageAttachments.length > 0
-            ? await getQuestionWithOcr(supportsNativeVision)
-            : questionForVision;
+            ? await getQuestionWithOcrForProvider(candKey, true, supportsNativeVision)
+            : buildVisionPrompt(candKey, true).prompt;
         const imagesToSend = supportsNativeVision ? imageAttachments : [];
         const fullText = await runDirectApiProvider(
           candKey,
@@ -524,7 +587,7 @@ export async function chatStreamController(req: Request, res: Response): Promise
     return;
   }
 
-  const sessionKey = resolveBridgeSessionKey({ userId: req.user?.userId });
+  const sessionKey = streamSessionKey;
 
   if (isBridgeBusy(sessionKey)) {
     res.write(
@@ -572,16 +635,19 @@ export async function chatStreamController(req: Request, res: Response): Promise
         );
       }
       try {
+        const { prompt: promptForCand, startFreshChat } = buildVisionPrompt(candKey, false);
         const lastText = await executeBrowserBridgeTurn(
           candKey,
-          questionForVision,
+          promptForCand,
           res,
           imageAttachments,
-          getQuestionWithOcr,
+          (imageUploaded) => getQuestionWithOcrForProvider(candKey, false, imageUploaded),
           abortController.signal,
           requestedBrowser,
-          sessionKey
+          sessionKey,
+          { startFreshChat }
         );
+        markProviderWindowSeeded(sessionKey, candKey, activeChatId, currentSetup);
         const cleanLastText = sanitizeAssistantIdentityText(lastText);
         await appendChatMessageRepo({
           userId: req.user!.userId,
@@ -717,25 +783,7 @@ export async function chatNonStreamController(req: Request, res: Response): Prom
 
   const directApiMode = body.directApiMode === true;
   const supportsNativeVision = directApiMode && DIRECT_VISION_PROVIDERS.has(providerKey);
-  const questionForVision = buildFinalPrompt(basePromptWithFiles, promptOptions);
-  const cachedOcrPrompts = new Map<boolean, string>();
-  const getQuestionWithOcr = async (imageUploaded = false): Promise<string> => {
-    const cached = cachedOcrPrompts.get(imageUploaded);
-    if (cached !== undefined) return cached;
-    const extractedText = await eagerOcrPromise;
-    const combinedRaw =
-      imageAttachments.length > 0
-        ? composeScreenImageAndOcrPrompt(
-            basePromptWithFiles,
-            extractedText,
-            imageAttachments.map((a) => a.name),
-            { imageUploaded }
-          )
-        : basePromptWithFiles;
-    const built = buildFinalPrompt(combinedRaw, promptOptions);
-    cachedOcrPrompts.set(imageUploaded, built);
-    return built;
-  };
+  const currentSetup = buildPromptSetupSnapshot(promptOptions);
 
   const savedUser = await appendChatMessageRepo({
     userId: req.user!.userId,
@@ -745,6 +793,15 @@ export async function chatNonStreamController(req: Request, res: Response): Prom
     provider: providerKey
   });
   const activeChatId = savedUser.chatId;
+  const nonStreamSessionKey = resolveBridgeSessionKey({ userId: req.user?.userId });
+  const { buildVisionPrompt, getQuestionWithOcrForProvider } = createProviderPromptBuilders(
+    basePromptWithFiles,
+    imageAttachments,
+    eagerOcrPromise,
+    promptOptions,
+    activeChatId,
+    nonStreamSessionKey
+  );
 
   if (!hasAttachments && isDirectIdentityQuestion(rawQuestion)) {
     const identityReply = buildQuickRoundIdentityResponse(promptOptions.interviewMode);
@@ -788,7 +845,9 @@ export async function chatNonStreamController(req: Request, res: Response): Prom
       );
     }
     const promptToSend =
-      imageAttachments.length > 0 ? await getQuestionWithOcr(supportsNativeVision) : questionForVision;
+      imageAttachments.length > 0
+        ? await getQuestionWithOcrForProvider(providerKey, true, supportsNativeVision)
+        : buildVisionPrompt(providerKey, true).prompt;
     fullAnswer = await runDirectApiProvider(
       providerKey,
       customKey,
@@ -797,7 +856,7 @@ export async function chatNonStreamController(req: Request, res: Response): Prom
       supportsNativeVision ? imageAttachments : []
     );
   } else {
-    const sessionKey = resolveBridgeSessionKey({ userId: req.user?.userId });
+    const sessionKey = nonStreamSessionKey;
     if (isBridgeBusy(sessionKey)) {
       throw new TooManyRequestsError("The AI service is currently busy. Please wait a moment.");
     }
@@ -817,16 +876,19 @@ export async function chatNonStreamController(req: Request, res: Response): Prom
     try {
       for (const candKey of candidates) {
         try {
+          const { prompt: promptForCand, startFreshChat } = buildVisionPrompt(candKey, false);
           fullAnswer = await executeBrowserBridgeTurn(
             candKey,
-            questionForVision,
+            promptForCand,
             mockRes,
             imageAttachments,
-            getQuestionWithOcr,
+            (imageUploaded) => getQuestionWithOcrForProvider(candKey, false, imageUploaded),
             undefined,
             requestedBrowser,
-            sessionKey
+            sessionKey,
+            { startFreshChat }
           );
+          markProviderWindowSeeded(sessionKey, candKey, activeChatId, currentSetup);
           lastErr = null;
           break;
         } catch (err) {

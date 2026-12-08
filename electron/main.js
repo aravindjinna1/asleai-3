@@ -48,6 +48,9 @@ const {
   buildDefaultRestoreFloaterBounds,
   computeDraggedFloaterBounds,
   buildRestoreFloaterWindowOptions,
+  resolveAuthPopupTitle,
+  buildAuthPopupWindowOptions,
+  buildAuthPopupCustomCss,
   parseNativeWindowHandle,
   buildWin32ToolWindowScript
 } = require("./electron-shortcuts");
@@ -89,6 +92,7 @@ const LOADING_HTML_PATH = path.join(__dirname, "assets", "loading.html");
 const OFFLINE_HTML_PATH = path.join(__dirname, "assets", "offline.html");
 const RESTORE_FLOATER_HTML_PATH = path.join(__dirname, "assets", "restore-floater.html");
 const RESTORE_FLOATER_PRELOAD_PATH = path.join(__dirname, "assets", "restore-floater-preload.js");
+const APP_ICON_PATH = path.join(ROOT_DIR, "public", "window-icon.png");
 
 let serverProcess = null;
 let mainWin = null;
@@ -982,6 +986,111 @@ function configureDesktopNetworkSecurity() {
   });
 }
 
+function decorateAuthPopupWindow(childWin, initialUrl = "") {
+  if (!childWin || childWin.isDestroyed()) return;
+  const resolvedIconPath = fs.existsSync(APP_ICON_PATH) ? APP_ICON_PATH : undefined;
+
+  try {
+    childWin.setTitle(resolveAuthPopupTitle(initialUrl));
+  } catch {}
+  try {
+    childWin.setSkipTaskbar(true);
+  } catch {}
+  try {
+    childWin.setAutoHideMenuBar(true);
+  } catch {}
+  if (process.platform !== "darwin") {
+    try {
+      childWin.setMenuBarVisibility(false);
+    } catch {}
+    if (resolvedIconPath) {
+      try {
+        childWin.setIcon(resolvedIconPath);
+      } catch {}
+    }
+  }
+  try {
+    childWin.setAlwaysOnTop(userAlwaysOnTop, userAlwaysOnTop ? "screen-saver" : "normal");
+  } catch {
+    try {
+      childWin.setAlwaysOnTop(userAlwaysOnTop);
+    } catch {}
+  }
+  try {
+    childWin.setContentProtection(userContentProtection);
+  } catch {}
+
+  let lastCssKey = null;
+  let cssAppliedForCurrentNav = false;
+  const applyPopupThemeCss = async (targetUrl = "") => {
+    if (childWin.isDestroyed() || childWin.webContents.isDestroyed()) return;
+    cssAppliedForCurrentNav = true;
+    const effectiveUrl = targetUrl || childWin.webContents.getURL() || initialUrl;
+    try {
+      if (lastCssKey) {
+        await childWin.webContents.removeInsertedCSS(lastCssKey).catch(() => {});
+        lastCssKey = null;
+      }
+      lastCssKey = await childWin.webContents.insertCSS(
+        buildAuthPopupCustomCss({
+          url: effectiveUrl,
+          platform: process.platform
+        })
+      );
+    } catch {}
+  };
+
+  childWin.on("page-title-updated", (event) => {
+    event.preventDefault();
+    try {
+      const currentUrl = childWin.webContents?.getURL?.() || initialUrl;
+      childWin.setTitle(resolveAuthPopupTitle(currentUrl));
+    } catch {}
+  });
+
+  childWin.webContents.on("did-start-navigation", (_event, _url, isInPlace, isMainFrame) => {
+    if (isMainFrame && !isInPlace) {
+      lastCssKey = null;
+      cssAppliedForCurrentNav = false;
+    }
+  });
+
+  childWin.webContents.on("dom-ready", () => {
+    void applyPopupThemeCss(childWin.webContents.getURL());
+  });
+
+  childWin.webContents.on("did-finish-load", () => {
+    if (!cssAppliedForCurrentNav) {
+      void applyPopupThemeCss(childWin.webContents.getURL());
+    }
+  });
+
+  // Ensure help/privacy links inside Google Sign-In open in system browser rather than unstyled popups
+  childWin.webContents.setWindowOpenHandler(({ url: nestedUrl }) => {
+    if (isTrustedAuthOrPaymentPopupUrl(nestedUrl)) {
+      void childWin.loadURL(nestedUrl);
+      return { action: "deny" };
+    }
+    try {
+      const parsed = new URL(nestedUrl);
+      if (parsed.protocol === "https:" || parsed.protocol === "mailto:") {
+        void shell.openExternal(nestedUrl);
+      }
+    } catch {}
+    return { action: "deny" };
+  });
+
+  childWin.on("closed", () => {
+    if (mainWin && !mainWin.isDestroyed() && !stealthHidden && userAlwaysOnTop) {
+      try {
+        mainWin.setAlwaysOnTop(true, "screen-saver");
+      } catch {}
+    }
+  });
+
+  void applyPopupThemeCss(initialUrl);
+}
+
 function createWindow() {
   hideAppFromMacDock();
   const initialWorkArea = getActiveDisplayWorkArea(null);
@@ -995,7 +1104,7 @@ function createWindow() {
     buildStealthBrowserWindowOptions({
       platform: process.platform,
       preloadPath: path.join(__dirname, "preload.js"),
-      iconPath: path.join(ROOT_DIR, "public", "window-icon.png"),
+      iconPath: APP_ICON_PATH,
       initialBounds
     })
   );
@@ -1043,20 +1152,18 @@ function createWindow() {
       return { action: "deny" };
     }
     if (isTrustedAuthOrPaymentPopupUrl(url)) {
+      const parentBounds = !win.isDestroyed() ? win.getBounds() : null;
+      const workArea = getActiveDisplayWorkArea(win);
       return {
         action: "allow",
-        overrideBrowserWindowOptions: {
+        overrideBrowserWindowOptions: buildAuthPopupWindowOptions({
           parent: win,
-          width: 520,
-          height: 680,
-          autoHideMenuBar: true,
-          webPreferences: {
-            contextIsolation: true,
-            nodeIntegration: false,
-            sandbox: true,
-            webSecurity: true
-          }
-        }
+          parentBounds,
+          workArea,
+          platform: process.platform,
+          iconPath: fs.existsSync(APP_ICON_PATH) ? APP_ICON_PATH : undefined,
+          initialUrl: url
+        })
       };
     }
     try {
@@ -1066,6 +1173,12 @@ function createWindow() {
       }
     } catch {}
     return { action: "deny" };
+  });
+
+  win.webContents.on("did-create-window", (childWin, details) => {
+    if (isTrustedAuthOrPaymentPopupUrl(details?.url)) {
+      decorateAuthPopupWindow(childWin, details.url);
+    }
   });
 
   win.webContents.on("will-navigate", (event, targetUrl) => {
@@ -1644,6 +1757,11 @@ if (!singleInstanceLock) {
   });
 
   app.whenReady().then(async () => {
+    if (process.platform === "win32" && typeof app.setAppUserModelId === "function") {
+      try {
+        app.setAppUserModelId(runtimeConfig.appId || "com.quickroundai.desktop");
+      } catch {}
+    }
     hideAppFromMacDock();
     configureApplicationMenu();
     configureDesktopNetworkSecurity();

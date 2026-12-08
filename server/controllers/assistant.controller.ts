@@ -8,12 +8,15 @@ import {
   sanitizeHomeAssistantText,
   type HomeAssistantMessageInput
 } from "../../shared/assistant-knowledge";
+import { buildPromptSetupSnapshot } from "../../shared/interview-helpers";
 import { resolveBridgeSessionKey } from "../../shared/bridge-warmup";
 import {
   BridgeGateError,
   executeBrowserBridgeTurn,
   getBrowserBridgeFailureMessage,
+  getProviderWindowSeedState,
   isBridgeBusy,
+  markProviderWindowSeeded,
   prewarmBrowserBridge,
   setBridgeBusy
 } from "../services/ai-providers.service";
@@ -124,8 +127,9 @@ export async function homeAssistantChatController(req: Request, res: Response): 
     return;
   }
 
-  const { prompt, includesFullContext } = buildHomeAssistantPrompt(rawMessages);
+  const homeChatKey = `${sessionKey}:${rawMessages[0]?.text?.trim().slice(0, 80) || "home"}`;
   const sseProxy = createSanitizingSseResProxy(res);
+  let includesFullContext = rawMessages.filter((m) => m.role === "user").length <= 1;
 
   setBridgeBusy(true, sessionKey);
   let lastErr: unknown = null;
@@ -146,16 +150,24 @@ export async function homeAssistantChatController(req: Request, res: Response): 
       }
 
       try {
+        const seed = getProviderWindowSeedState(sessionKey, candKey);
+        const windowSeeded = Boolean(seed && seed.chatId === homeChatKey && !includesFullContext);
+        const startFreshChat = Boolean(seed && (seed.chatId !== homeChatKey || includesFullContext));
+        const built = buildHomeAssistantPrompt(rawMessages, { windowSeeded });
+        includesFullContext = built.includesFullContext;
+
         const lastText = await executeBrowserBridgeTurn(
           candKey,
-          prompt,
+          built.prompt,
           sseProxy,
           [],
           null,
           abortController.signal,
           "chrome",
-          sessionKey
+          sessionKey,
+          { startFreshChat }
         );
+        markProviderWindowSeeded(sessionKey, candKey, homeChatKey, buildPromptSetupSnapshot({ interviewMode: false }));
         const cleanLastText = sanitizeHomeAssistantText(lastText);
         if (!abortController.signal.aborted && !res.writableEnded) {
           res.write(

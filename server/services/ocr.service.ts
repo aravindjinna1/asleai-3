@@ -358,26 +358,15 @@ export function buildScreenContextPrompt(
   const imageAttached = Boolean(options.imageAttached);
   const block = [
     "[SYSTEM INSTRUCTION FOR SCREEN CONTENT]",
-    "",
     imageAttached
-      ? "You are an AI assistant analyzing both the attached screenshot image(s) and content extracted from the user's current screen."
-      : "You are an AI assistant analyzing content extracted from the user's current screen.",
-    "",
-    "The following text was extracted from the currently visible screen using OCR:",
+      ? "Analyze both the attached screenshot image(s) and the OCR screen text below (cross-check code, diagrams, formulas, and options)."
+      : "Analyze the OCR content extracted from the user's current screen below.",
     "",
     "--- EXTRACTED SCREEN CONTENT ---",
     extractedText,
     "--- END OF SCREEN CONTENT ---",
     "",
-    imageAttached
-      ? "Analyze both the attached screenshot image(s) and the extracted text above together (cross-checking diagrams, code formatting, UI elements, and symbols OCR may miss)."
-      : "Analyze the extracted content and understand its structure.",
-    "",
-    "If it contains a question or multiple-choice question, identify the question and evaluate all available answer options.",
-    "",
-    "If it contains educational content, understand the topic and answer questions based on the extracted information.",
-    "",
-    "Do not assume that every extracted screen contains a question. Handle articles, notes, code, presentations, and other content appropriately."
+    "Answer any question, MCQ, or coding task accurately; otherwise summarize or help with the code, notes, or article."
   ].join("\n");
 
   const trimmedUser = (existingUserText || "").trim();
@@ -390,28 +379,15 @@ export function buildScreenContextPrompt(
 export const MCQ_FORMAT_ADDENDUM = [
   "",
   "[MULTIPLE-CHOICE & ACCURACY GUIDELINES]",
-  "If the extracted screen content contains a multiple-choice question (MCQ):",
-  "1. Identify the complete question and every available option.",
-  "2. Evaluate each option independently and determine which options are technically or factually correct.",
-  "3. Support multiple correct options when the question permits multiple answers; never assume only one option is correct.",
-  "4. If the question explicitly asks for a single best answer, select one. If it asks for multiple correct answers, provide all correct options.",
-  "5. If the OCR text is incomplete or unclear, explicitly state the uncertainty rather than guessing.",
-  "6. Use this exact response format for MCQs (if only one option is correct, display only that option under Correct Answer):",
-  "",
+  "If the screen shows an MCQ: identify the question and all options, evaluate each, support single or multiple correct options as required, flag unclear OCR instead of guessing, and reply:",
   "**Question:** [Identified question]",
-  "",
   "**Correct Answer:**",
   "- Option X: [Option text]",
-  "",
-  "**Explanation:**",
-  "[Brief explanation of why these options are correct.]",
-  "",
+  "**Explanation:** [Brief reason]",
   "**Why other options are incorrect:**",
-  "- Y: [Short explanation]",
-  "",
+  "- Y: [Short reason]",
   "**Confidence:** High / Medium / Low",
-  "",
-  "If the extracted content does NOT contain an MCQ, answer normally based on the user's actual question or summarize/help with the content."
+  "If it is NOT an MCQ, answer the user's question or help with the screen content normally."
 ].join("\n");
 
 export function enrichScreenPrompt(message: string): string {

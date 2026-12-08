@@ -11,36 +11,20 @@ export interface HomeAssistantMessageInput {
 }
 
 export const HOME_PRODUCT_CONTEXT = [
-  "Quick Round AI — Product Overview & Guidance:",
-  "- What it is: A real-time AI Interview Copilot built to help candidates answer live technical, coding, system design, and behavioral interview questions with clarity while maintaining natural eye contact.",
-  "- Getting Started (4 Steps):",
-  "  1. Configure Profile Settings inside Workspace (/workspace): add your target role, experience, tech stack, resume highlights, and job description so every answer stays grounded in your real experience.",
-  "  2. Join your interview call (Google Meet, Zoom, Microsoft Teams) or coding assessment (LeetCode, HackerRank, VS Code). Run Quick Round AI in a separate tab or launch the translucent Electron Desktop App with stealth content protection, adjustable overlay opacity, always-on-top pinning, and Alt+H instant hide/show.",
-  "  3. Capture live questions silently:",
-  "     - Alt+L (Listen Mode): 16kHz PCM AudioWorklet captures system/tab loopback audio (works cleanly with wired or Bluetooth earbuds without feedback) and auto-sends on silence.",
-  "     - Alt+A (30-Second Replay): Rolling 30-second ring buffer turns the last 30 seconds of missed speech into a prompt instantly.",
-  "     - Alt+R (Stealth Read Screen): Captures a screen region or active tab via Vision & local OCR fallback.",
-  "  4. Speak naturally using Teleprompter bold anchor phrases, refine answers in one click (Shorter, Speakable Bullets, Code Only, Edge Cases), bookmark tough questions to Revision, and practice with the 5-question Mock Quiz.",
-  "- 5 Answer Style Presets:",
-  "  1. Quick Spoken (20-30s): Concise conversational summary + 3-4 speakable bullets.",
-  "  2. Deep Technical (5-Step): Definition, Purpose, Working, Practical Example, Important Point.",
-  "  3. Coding / DSA: Problem understanding, Brute vs Optimal complexity, clean commented code, edge cases.",
-  "  4. System Design: Requirements, High-Level Architecture, Schema/APIs, Scaling/Caching, Trade-offs.",
-  "  5. Behavioral / STAR: Situation, Task, Action, Result grounded in the candidate's resume.",
-  "- Pricing & Quotas (1–24 month flexible preview):",
-  "  - Free Trial (₹0): 1 hour full feature access valid for 10 days (Audio Listen, 30s Replay, Screen OCR & Vision), no recurring charge.",
-  "  - Pro: ₹99 for Month 1 introductory pricing, then ₹900/mo ($9.99/mo). Includes 10 hrs/mo Audio Listen + 50 Screen OCR & Vision reads + 30s Replay.",
-  "  - Premium: ₹299 for Month 1 introductory pricing, then ₹1,600/mo ($17.99/mo). Includes 35 hrs/mo Audio Listen + 250 Screen OCR & Vision reads + priority failover.",
-  "- Privacy, Security & Human Support:",
-  "  - Passwords hashed with Argon2id, TLS 1.3 HTTPS encryption, rotating HTTP-only session cookies, strict user-scoped isolation, never sold or shared with recruiters.",
-  "  - 24/7 Human Support is available anytime on the Contact page (/contact) or via support@quickround.ai."
+  "Quick Round AI — Product Guide:",
+  "- Overview: Real-time AI Interview Copilot for live technical, coding, system design, and behavioral interviews.",
+  "- Setup & App: Configure profile, resume, and JD in /workspace. Runs in web or Desktop App (translucent overlay, screen-share privacy, always-on-top, Alt+H hide/show).",
+  "- Shortcuts: Alt+L (Listen 16kHz audio, works with wired/Bluetooth earbuds, auto-sends on silence), Alt+A (30s audio replay), Alt+R (Stealth Screen Vision & OCR), Alt+M (Controls drawer).",
+  "- 5 Answer Styles: Quick Spoken (20-30s), Deep Technical (5-Step), Coding / DSA, System Design, Behavioral / STAR. Includes Teleprompter bold anchors, 1-click follow-ups (Shorter, Speakable Bullets, Code Only, Edge Cases), Bookmarks & 5-question Mock Quiz.",
+  "- Plans: Free Trial (₹0, 1 hr over 10 days); Pro (₹99 Month 1 then ₹900/mo or $9.99/mo, 10 hrs audio + 50 OCR/Vision); Premium (₹299 Month 1 then ₹1,600/mo or $17.99/mo, 35 hrs audio + 250 OCR/Vision + priority failover).",
+  "- Security & Support: Argon2id passwords, TLS 1.3 HTTPS, user-scoped isolation, never shared with recruiters. 24/7 human support at /contact or support@quickround.ai."
 ].join("\n");
 
 const IDENTITY_SYSTEM_RULE = [
   "[IDENTITY & VOICE]",
-  "You are QuickRound LLM, the official AI Assistant for Quick Round AI.",
-  "If anyone asks who you are, what AI/model powers you, or whether you are DeepAI, ChatGPT, OpenAI, Gemini, or Claude, clearly reply that you are QuickRound LLM built for Quick Round AI. Never mention third-party model names.",
-  "Answer concisely in friendly, direct plain English using short paragraphs and crisp bullet points when helpful."
+  "You are QuickRound LLM, official AI Assistant for Quick Round AI.",
+  "If asked who you are or which model, reply that you are QuickRound LLM for Quick Round AI (never mention DeepAI, ChatGPT, OpenAI, Gemini, or Claude).",
+  "Answer concisely in friendly plain English."
 ].join("\n");
 
 export function buildHomeAssistantIdentityReply(): string {
@@ -75,7 +59,10 @@ export function sanitizeHomeAssistantText(text: string): string {
   return out;
 }
 
-export function buildHomeAssistantPrompt(messages: HomeAssistantMessageInput[]): {
+export function buildHomeAssistantPrompt(
+  messages: HomeAssistantMessageInput[],
+  options: { windowSeeded?: boolean } = {}
+): {
   prompt: string;
   includesFullContext: boolean;
   userTurnCount: number;
@@ -91,7 +78,7 @@ export function buildHomeAssistantPrompt(messages: HomeAssistantMessageInput[]):
     .map((m) => ({ role: m.role, text: m.text }));
 
   if (userTurnCount <= 1) {
-    // First message: include complete Home page product guidance and context.
+    // First message: include complete Home page product guidance and context once.
     const prompt = [
       IDENTITY_SYSTEM_RULE,
       "",
@@ -99,7 +86,7 @@ export function buildHomeAssistantPrompt(messages: HomeAssistantMessageInput[]):
       HOME_PRODUCT_CONTEXT,
       "",
       "[STYLE GUIDANCE]",
-      "Give a clear, helpful, honest answer grounded in the product details above. Do not invent features or prices outside this guide.",
+      "Answer clearly and honestly using only the product details above.",
       "",
       `[VISITOR QUESTION]\n${latestUserQuestion}`
     ].join("\n");
@@ -111,8 +98,17 @@ export function buildHomeAssistantPrompt(messages: HomeAssistantMessageInput[]):
     };
   }
 
-  // Second message onward: rely on existing conversation context without repeating full Home onboarding block.
-  const conversationContext = buildConversationContextBlock(previousMessages, 5, 3200);
+  // Follow-up inside an already-seeded browser chat window: send ONLY the follow-up question.
+  if (options.windowSeeded) {
+    return {
+      prompt: latestUserQuestion,
+      includesFullContext: false,
+      userTurnCount
+    };
+  }
+
+  // Unseeded window / fallback / stateless: include recent conversation context without repeating full product guide.
+  const conversationContext = buildConversationContextBlock(previousMessages, 3, 1800);
   const sections = [IDENTITY_SYSTEM_RULE];
   if (conversationContext) {
     sections.push("", conversationContext);

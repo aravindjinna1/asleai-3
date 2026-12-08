@@ -2004,7 +2004,9 @@ export function WorkspaceShell() {
           teleprompterMode={Boolean(settings.teleprompterMode)}
           onQuickPrompt={(text) => void sendQuestion(text)}
           onFollowUp={(instruction, prevQ, prevA) => {
-            const followUpPrompt = `${instruction}\n\n[Previous Question]: ${prevQ.slice(0, 500)}\n[Previous Answer Summary]: ${prevA.slice(0, 1200)}`;
+            const followUpPrompt = activeChatId
+              ? instruction
+              : `${instruction}\n\n[Previous Q]: ${prevQ.slice(0, 300)}\n[Previous A]: ${prevA.slice(0, 600)}`;
             void sendQuestion(followUpPrompt);
           }}
           onSaveBookmark={handleSaveBookmark}

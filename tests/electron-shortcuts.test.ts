@@ -107,6 +107,26 @@ const shortcuts = require("../electron/electron-shortcuts.js") as {
     preloadPath: string;
     initialBounds?: { x?: number; y?: number; width?: number; height?: number } | null;
   }) => Record<string, unknown>;
+  AUTH_POPUP_DEFAULT_SIZE: { width: number; height: number };
+  AUTH_POPUP_HEADER_HEIGHT: number;
+  isFirebaseAuthHandlerUrl: (rawUrl: string) => boolean;
+  isPaymentPopupUrl: (rawUrl: string) => boolean;
+  resolveAuthPopupBrandSubtitle: (rawUrl: string) => string;
+  resolveAuthPopupTitle: (rawUrl: string) => string;
+  buildAuthPopupBounds: (opts?: {
+    parentBounds?: { x?: number; y?: number; width?: number; height?: number } | null;
+    workArea?: { x: number; y: number; width: number; height: number };
+    defaultSize?: { width?: number; height?: number };
+  }) => { x: number; y: number; width: number; height: number };
+  buildAuthPopupWindowOptions: (opts?: {
+    parent?: unknown;
+    parentBounds?: { x?: number; y?: number; width?: number; height?: number } | null;
+    workArea?: { x: number; y: number; width: number; height: number };
+    platform?: string;
+    iconPath?: string;
+    initialUrl?: string;
+  }) => Record<string, unknown>;
+  buildAuthPopupCustomCss: (opts?: { url?: string; platform?: string }) => string;
 };
 
 describe("electron desktop shortcuts and stealth toggle policy", () => {
@@ -453,5 +473,82 @@ describe("electron desktop shortcuts and stealth toggle policy", () => {
         sandbox: true
       }
     });
+  });
+
+  it("builds branded Quick Round AI auth popup options without the Electron logo and styles auth-handler transitions", () => {
+    const workArea = { x: 0, y: 0, width: 1440, height: 900 };
+    const parentBounds = { x: 270, y: 175, width: 900, height: 550 };
+    const fakeParent = { id: "main-win" };
+
+    expect(shortcuts.isFirebaseAuthHandlerUrl("https://quickround-ai.firebaseapp.com/__/auth/handler?apiKey=123")).toBe(true);
+    expect(shortcuts.isFirebaseAuthHandlerUrl("https://accounts.google.com/o/oauth2/v2/auth")).toBe(false);
+    expect(shortcuts.isFirebaseAuthHandlerUrl("http://quickround-ai.firebaseapp.com/__/auth/handler")).toBe(false);
+    expect(shortcuts.isPaymentPopupUrl("https://checkout.razorpay.com/v1/checkout.js")).toBe(true);
+
+    expect(shortcuts.resolveAuthPopupTitle("https://accounts.google.com/v3/signin")).toBe("Quick Round AI — Google Sign-In");
+    expect(shortcuts.resolveAuthPopupTitle("https://checkout.razorpay.com/v1/checkout")).toBe("Quick Round AI — Secure Checkout");
+
+    const winPopup = shortcuts.buildAuthPopupWindowOptions({
+      parent: fakeParent,
+      parentBounds,
+      workArea,
+      platform: "win32",
+      iconPath: "/app/public/window-icon.png",
+      initialUrl: "https://quickround-ai.firebaseapp.com/__/auth/handler"
+    });
+    expect(winPopup).toMatchObject({
+      parent: fakeParent,
+      title: "Quick Round AI — Google Sign-In",
+      icon: "/app/public/window-icon.png",
+      width: 520,
+      height: 700,
+      skipTaskbar: true,
+      backgroundColor: "#0e1016",
+      autoHideMenuBar: true,
+      minimizable: false,
+      maximizable: false,
+      titleBarStyle: "hidden",
+      titleBarOverlay: {
+        color: "#0e1016",
+        symbolColor: "#cbd5e1",
+        height: 34
+      },
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        webSecurity: true
+      }
+    });
+
+    const macPopup = shortcuts.buildAuthPopupWindowOptions({
+      parent: fakeParent,
+      parentBounds,
+      workArea: { x: 0, y: 0, width: 500, height: 600 },
+      platform: "darwin",
+      iconPath: "/app/public/window-icon.png",
+      initialUrl: "https://accounts.google.com/"
+    });
+    expect(macPopup.titleBarStyle).toBe("hiddenInset");
+    expect(macPopup.titleBarOverlay).toBeUndefined();
+    expect(Number(macPopup.width)).toBeLessThanOrEqual(484);
+    expect(Number(macPopup.height)).toBeLessThanOrEqual(576);
+
+    const handlerCss = shortcuts.buildAuthPopupCustomCss({
+      url: "https://quickround-ai.firebaseapp.com/__/auth/handler",
+      platform: "win32"
+    });
+    expect(handlerCss).toContain("Quick Round AI  ·  Google Sign-In");
+    expect(handlerCss).toContain("-webkit-app-region: drag");
+    expect(handlerCss).toContain("Connecting securely with Google...");
+    expect(handlerCss).toContain("#7c3aed");
+
+    const googleCss = shortcuts.buildAuthPopupCustomCss({
+      url: "https://accounts.google.com/v3/signin",
+      platform: "win32"
+    });
+    expect(googleCss).toContain("Quick Round AI  ·  Google Sign-In");
+    expect(googleCss).toContain("padding-top: 34px");
+    expect(googleCss).not.toContain("Connecting securely with Google...");
   });
 });

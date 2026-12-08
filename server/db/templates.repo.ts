@@ -1,6 +1,9 @@
 import { ObjectId } from "mongodb";
 import { getCollections } from "./client";
-import { DEFAULT_INTERVIEW_TEMPLATE, getAnswerStylePreset } from "../../shared/interview-helpers";
+import {
+  getAnswerStylePreset,
+  isDefaultInterviewTemplate
+} from "../../shared/interview-helpers";
 import { normalizeBrowserId } from "../../shared/providers";
 import type { TemplateSettings } from "../../shared/types";
 
@@ -64,7 +67,7 @@ export async function saveUserTemplateSettingsRepo(
     compactMode: pick("compactMode")
   });
 
-  if (merged.customTemplate === DEFAULT_INTERVIEW_TEMPLATE.trim()) {
+  if (isDefaultInterviewTemplate(merged.customTemplate)) {
     merged.customTemplate = "";
   }
 

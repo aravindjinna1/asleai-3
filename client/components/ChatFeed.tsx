@@ -182,7 +182,7 @@ export function ChatFeed(props: ChatFeedProps) {
                     disabled={props.isStreaming || props.workspaceLocked}
                     onClick={() =>
                       props.onFollowUp(
-                        "Make the previous answer much shorter (around 3 crisp sentences I can speak in 15 seconds).",
+                        "Make your last answer much shorter (3 crisp sentences I can speak in ~15 seconds).",
                         prevQuestion,
                         msg.text
                       )
@@ -198,7 +198,7 @@ export function ChatFeed(props: ChatFeedProps) {
                     disabled={props.isStreaming || props.workspaceLocked}
                     onClick={() =>
                       props.onFollowUp(
-                        "Convert the previous answer into 4 short speakable bullet points with bold anchor words.",
+                        "Convert your last answer into 4 short speakable bullet points with **bold** anchor words.",
                         prevQuestion,
                         msg.text
                       )
@@ -214,7 +214,7 @@ export function ChatFeed(props: ChatFeedProps) {
                     disabled={props.isStreaming || props.workspaceLocked}
                     onClick={() =>
                       props.onFollowUp(
-                        "Show only clean, production-ready code for the previous answer with minimal inline comments.",
+                        "Show only clean, production-ready code for your last answer with minimal comments.",
                         prevQuestion,
                         msg.text
                       )
@@ -230,7 +230,7 @@ export function ChatFeed(props: ChatFeedProps) {
                     disabled={props.isStreaming || props.workspaceLocked}
                     onClick={() =>
                       props.onFollowUp(
-                        "List the top edge cases, bottlenecks, and follow-up traps interviewers ask about the previous topic.",
+                        "List the top edge cases, bottlenecks, and interviewer follow-up traps for your last answer.",
                         prevQuestion,
                         msg.text
                       )

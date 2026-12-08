@@ -18,15 +18,15 @@ import {
   normalizeBrowserId
 } from "../../shared/providers";
 import {
-  DEFAULT_INTERVIEW_TEMPLATE,
-  buildConversationContextBlock,
-  buildResumeAndJdBlock,
-  buildTeleprompterInstruction,
+  buildPersonalizedProfileBlock,
+  buildPromptSetupSnapshot,
+  buildTurnPrompt,
   composeScreenImageAndOcrPrompt,
-  getAnswerStylePreset,
   parseImageDataUrl,
   sanitizeAssistantIdentityText,
-  type NormalizedImageAttachment
+  type BuildTurnPromptOptions,
+  type NormalizedImageAttachment,
+  type PromptSetupSnapshot
 } from "../../shared/interview-helpers";
 import type {
   BridgeRuntimeStatus,
@@ -42,8 +42,10 @@ import {
   DEFAULT_BRIDGE_SESSION_KEY,
   MAX_ACTIVE_BRIDGE_SESSIONS,
   doesBridgeModeConflictWithHeadless,
+  isBlankOrNewTabUrl,
   isPrewarmedPageFresh,
-  pickIdleSessionKeyToEvict
+  pickIdleSessionKeyToEvict,
+  planProviderPageSelection
 } from "../../shared/bridge-warmup";
 
 export class BridgeGateError extends Error {
@@ -69,6 +71,12 @@ export function getBrowserBridgeFailureMessage(error: unknown): string {
   return "The AI browser could not reach a ready provider session. Check the server log, confirm the browser is signed in if needed, and try again.";
 }
 
+export interface ProviderWindowSeedState {
+  chatId: string;
+  setup: PromptSetupSnapshot;
+  seededAt: number;
+}
+
 interface BridgeSessionState {
   key: string;
   context: BrowserContext | null;
@@ -77,6 +85,7 @@ interface BridgeSessionState {
   activeProviderId: ProviderId | null;
   providerPages: Map<ProviderId, Page>;
   pageReadyAt: Map<ProviderId, number>;
+  providerWindowSeeds: Map<ProviderId, ProviderWindowSeedState>;
   busy: boolean;
   prewarmTask: Promise<BridgeRuntimeStatus> | null;
   switchLock: Promise<void>;
@@ -93,6 +102,55 @@ let browserLaunchLock: Promise<void> = Promise.resolve();
 let ocrBusy = false;
 
 const bridgeSessions = new Map<string, BridgeSessionState>();
+const attachedProviderCloseListeners = new WeakSet<Page>();
+
+function attachProviderPageCloseListener(
+  session: BridgeSessionState,
+  providerKey: ProviderId,
+  page: Page
+): void {
+  if (attachedProviderCloseListeners.has(page)) return;
+  attachedProviderCloseListeners.add(page);
+  page.on("close", () => {
+    for (const s of bridgeSessions.values()) {
+      for (const [pid, trackedPage] of s.providerPages.entries()) {
+        if (trackedPage === page) {
+          s.providerPages.delete(pid);
+          s.pageReadyAt.delete(pid);
+          s.providerWindowSeeds.delete(pid);
+        }
+      }
+      if (s.activePage === page) {
+        s.activePage = null;
+      }
+    }
+    void providerKey;
+  });
+}
+
+function collectClaimedPagesInContext(
+  activeContext: BrowserContext,
+  currentSession: BridgeSessionState,
+  targetProviderKey: ProviderId
+): Set<Page> {
+  const claimed = new Set<Page>();
+  for (const s of bridgeSessions.values()) {
+    if (s.context !== activeContext) continue;
+    for (const [pid, page] of s.providerPages.entries()) {
+      if (page.isClosed()) {
+        s.providerPages.delete(pid);
+        s.pageReadyAt.delete(pid);
+        s.providerWindowSeeds.delete(pid);
+        continue;
+      }
+      if (s === currentSession && pid === targetProviderKey && isBlankOrNewTabUrl(page.url())) {
+        continue;
+      }
+      claimed.add(page);
+    }
+  }
+  return claimed;
+}
 
 function createEmptySession(key: string): BridgeSessionState {
   return {
@@ -103,6 +161,7 @@ function createEmptySession(key: string): BridgeSessionState {
     activeProviderId: null,
     providerPages: new Map(),
     pageReadyAt: new Map(),
+    providerWindowSeeds: new Map(),
     busy: false,
     prewarmTask: null,
     switchLock: Promise.resolve(),
@@ -156,6 +215,55 @@ export function isOcrBusy(): boolean {
 }
 export function setOcrBusy(val: boolean): void {
   ocrBusy = val;
+}
+
+export function getProviderWindowSeedState(
+  sessionKey: string = DEFAULT_BRIDGE_SESSION_KEY,
+  providerKey: ProviderId
+): ProviderWindowSeedState | null {
+  const session = getSession(sessionKey);
+  if (!session) return null;
+  const seed = session.providerWindowSeeds.get(providerKey);
+  if (!seed) return null;
+  const page = session.providerPages.get(providerKey);
+  const origin = PROVIDER_CATALOG[providerKey]?.origin;
+  try {
+    if (!page || page.isClosed() || (origin && !page.url().startsWith(origin))) {
+      session.providerWindowSeeds.delete(providerKey);
+      return null;
+    }
+  } catch {
+    session.providerWindowSeeds.delete(providerKey);
+    return null;
+  }
+  return seed;
+}
+
+export function markProviderWindowSeeded(
+  sessionKey: string = DEFAULT_BRIDGE_SESSION_KEY,
+  providerKey: ProviderId,
+  chatId: string,
+  setup: PromptSetupSnapshot
+): void {
+  const session = getOrCreateSession(sessionKey);
+  session.providerWindowSeeds.set(providerKey, {
+    chatId,
+    setup,
+    seededAt: Date.now()
+  });
+}
+
+export function clearProviderWindowSeed(
+  sessionKey: string = DEFAULT_BRIDGE_SESSION_KEY,
+  providerKey?: ProviderId
+): void {
+  const session = getSession(sessionKey);
+  if (!session) return;
+  if (providerKey) {
+    session.providerWindowSeeds.delete(providerKey);
+  } else {
+    session.providerWindowSeeds.clear();
+  }
 }
 
 export function getBrowserConnectionMeta(sessionKey: string = DEFAULT_BRIDGE_SESSION_KEY) {
@@ -524,6 +632,7 @@ export async function releaseBridgeSession(sessionKey: string): Promise<void> {
   session.activeProviderId = null;
   session.providerPages.clear();
   session.pageReadyAt.clear();
+  session.providerWindowSeeds.clear();
 
   if (ownsContext && prevContext) {
     await prevContext.close().catch(() => {});
@@ -549,6 +658,7 @@ export async function closeBrowserBridge(): Promise<void> {
     session.activeProviderId = null;
     session.providerPages.clear();
     session.pageReadyAt.clear();
+    session.providerWindowSeeds.clear();
     if (ownedCtx) {
       await ownedCtx.close().catch(() => {});
     }
@@ -1003,6 +1113,7 @@ async function ensureBrowserBackendLocked(targetBrowser: BrowserId): Promise<voi
             s.activePage = null;
             s.providerPages.clear();
             s.pageReadyAt.clear();
+            s.providerWindowSeeds.clear();
           }
         }
       });
@@ -1021,6 +1132,7 @@ async function ensureBrowserBackendLocked(targetBrowser: BrowserId): Promise<voi
               s.activePage = null;
               s.providerPages.clear();
               s.pageReadyAt.clear();
+              s.providerWindowSeeds.clear();
             }
           }
         }
@@ -1063,6 +1175,7 @@ async function ensureSessionContext(
       session.activePage = null;
       session.providerPages.clear();
       session.pageReadyAt.clear();
+      session.providerWindowSeeds.clear();
     }
   }
 
@@ -1089,6 +1202,7 @@ async function ensureSessionContext(
       session.activePage = null;
       session.providerPages.clear();
       session.pageReadyAt.clear();
+      session.providerWindowSeeds.clear();
     }
   });
 
@@ -1223,10 +1337,44 @@ async function prepareProviderPageReady(
   return ready;
 }
 
+async function startFreshProviderChat(page: Page, providerKey: ProviderId): Promise<void> {
+  const provider = PROVIDER_CATALOG[providerKey];
+  const selectors = PROVIDER_SELECTORS[providerKey];
+  let clearedInPlace = false;
+
+  try {
+    const newChatBtn = page
+      .locator(
+        'button[aria-label*="New chat" i], a[aria-label*="New chat" i], [data-testid*="new-chat" i], button:has-text("New Chat"), button:has-text("New chat")'
+      )
+      .first();
+    if (await newChatBtn.isVisible().catch(() => false)) {
+      await newChatBtn.click({ timeout: 500 }).catch(() => {});
+      await page.waitForTimeout(160);
+      const remainingResponses = await page
+        .evaluate((sel) => document.querySelectorAll(sel).length, selectors.response)
+        .catch(() => 1);
+      clearedInPlace = remainingResponses === 0;
+    }
+  } catch {}
+
+  if (!clearedInPlace) {
+    await page
+      .goto(provider.url, { waitUntil: "domcontentloaded", timeout: 45000 })
+      .catch(() => {});
+  }
+  await page
+    .locator(selectors.prompt.join(", "))
+    .first()
+    .waitFor({ state: "visible", timeout: 6000 })
+    .catch(() => {});
+}
+
 async function getProviderPageLocked(
   providerKey: ProviderId,
   requestedBrowser?: BrowserId,
-  sessionKey: string = DEFAULT_BRIDGE_SESSION_KEY
+  sessionKey: string = DEFAULT_BRIDGE_SESSION_KEY,
+  options: { startFreshChat?: boolean } = {}
 ): Promise<Page> {
   const targetBrowser = resolvePreferredBrowser(requestedBrowser);
   const provider = PROVIDER_CATALOG[providerKey];
@@ -1244,6 +1392,13 @@ async function getProviderPageLocked(
     if (!silentBg) {
       await session.activePage.bringToFront().catch(() => {});
     }
+    if (options.startFreshChat) {
+      session.providerWindowSeeds.delete(providerKey);
+      session.pageReadyAt.delete(providerKey);
+      await startFreshProviderChat(session.activePage, providerKey);
+      await prepareProviderPageReady(session.activePage, providerKey, session);
+      return session.activePage;
+    }
     const readyFast = await isPromptReadyFast(session.activePage, selectors.prompt);
     if (readyFast) {
       await installDomHelpers(session.activePage);
@@ -1253,55 +1408,70 @@ async function getProviderPageLocked(
 
     const gate = await detectImmediateDomGate(session.activePage, providerKey);
     if (!gate) {
+      session.providerWindowSeeds.delete(providerKey);
       await session.activePage
         .goto(provider.url, { waitUntil: "domcontentloaded", timeout: 45000 })
         .catch(() => {});
-      await session.activePage
-        .locator(selectors.prompt.join(", "))
-        .first()
-        .waitFor({ state: "visible", timeout: 6000 })
-        .catch(() => {});
+      if (!(await isPromptReadyFast(session.activePage, selectors.prompt))) {
+        const earlyGate = await detectImmediateDomGate(session.activePage, providerKey);
+        if (!earlyGate) {
+          await session.activePage
+            .locator(selectors.prompt.join(", "))
+            .first()
+            .waitFor({ state: "visible", timeout: 6000 })
+            .catch(() => {});
+        }
+      }
       await prepareProviderPageReady(session.activePage, providerKey, session);
     }
     return session.activePage;
   }
 
-  // Only adopt already-open tabs when sharing a single persistent/CDP context
-  if (!session.ownsContext) {
-    const openPages = activeContext.pages().filter((p) => !p.isClosed());
-    const matchingPage = openPages.find((p) => p.url().startsWith(provider.origin));
-    if (matchingPage) {
-      session.activePage = matchingPage;
-      session.providerPages.set(providerKey, session.activePage);
-      if (!silentBg) {
-        await session.activePage.bringToFront().catch(() => {});
-      }
-      await prepareProviderPageReady(session.activePage, providerKey, session);
-      return session.activePage;
+  const claimedPages = collectClaimedPagesInContext(activeContext, session, providerKey);
+  const openPages = activeContext.pages();
+  const plan = planProviderPageSelection(
+    openPages.map((p) => ({
+      page: p,
+      url: p.url(),
+      closed: p.isClosed(),
+      claimed: claimedPages.has(p)
+    })),
+    provider.origin,
+    {
+      allowExistingOrigin: !session.ownsContext,
+      closeExtraBlankPages: browserConnectionMode !== "cdp"
     }
+  );
 
-    const blankPage = openPages.find(
-      (p) =>
-        p.url() === "about:blank" ||
-        p.url().startsWith("chrome://newtab") ||
-        p.url().startsWith("edge://newtab")
-    );
-    if (blankPage) {
-      session.activePage = blankPage;
+  // Close any stray/unused about:blank or newtab tabs concurrently without blocking navigation.
+  const closeExtraBlanksTask =
+    plan.blankPagesToClose.length > 0
+      ? Promise.allSettled(plan.blankPagesToClose.map((p) => p.close().catch(() => {})))
+      : null;
+
+  if (plan.action === "reuse-origin" && plan.page) {
+    session.activePage = plan.page;
+    session.providerPages.set(providerKey, plan.page);
+    attachProviderPageCloseListener(session, providerKey, plan.page);
+    if (!silentBg) {
+      await session.activePage.bringToFront().catch(() => {});
     }
+    if (options.startFreshChat) {
+      session.providerWindowSeeds.delete(providerKey);
+      await startFreshProviderChat(session.activePage, providerKey);
+    }
+    if (closeExtraBlanksTask) await closeExtraBlanksTask;
+    await prepareProviderPageReady(session.activePage, providerKey, session);
+    return session.activePage;
   }
 
-  if (!session.activePage || session.activePage.isClosed() || session.providerPages.get(providerKey) !== session.activePage) {
+  if (plan.action === "reuse-blank" && plan.page) {
+    session.activePage = plan.page;
+    session.providerPages.set(providerKey, plan.page);
+    attachProviderPageCloseListener(session, providerKey, plan.page);
+  } else {
     const page = await activeContext.newPage();
-    page.on("close", () => {
-      if (session.providerPages.get(providerKey) === page) {
-        session.providerPages.delete(providerKey);
-        session.pageReadyAt.delete(providerKey);
-      }
-      if (session.activePage === page) {
-        session.activePage = null;
-      }
-    });
+    attachProviderPageCloseListener(session, providerKey, page);
     session.activePage = page;
     session.providerPages.set(providerKey, page);
   }
@@ -1310,13 +1480,22 @@ async function getProviderPageLocked(
     await session.activePage.bringToFront().catch(() => {});
   }
 
-  // Strict Selected-Tool Isolation: navigate ONLY to the exact provider URL
+  // Strict Selected-Tool Isolation: navigate ONLY to the exact provider URL on the single active tab
+  session.providerWindowSeeds.delete(providerKey);
   await session.activePage.goto(provider.url, { waitUntil: "domcontentloaded", timeout: 45000 });
-  await session.activePage
-    .locator(selectors.prompt.join(", "))
-    .first()
-    .waitFor({ state: "visible", timeout: 8000 })
-    .catch(() => {});
+  if (closeExtraBlanksTask) {
+    await closeExtraBlanksTask;
+  }
+  if (!(await isPromptReadyFast(session.activePage, selectors.prompt))) {
+    const earlyGate = await detectImmediateDomGate(session.activePage, providerKey);
+    if (!earlyGate) {
+      await session.activePage
+        .locator(selectors.prompt.join(", "))
+        .first()
+        .waitFor({ state: "visible", timeout: 6000 })
+        .catch(() => {});
+    }
+  }
 
   await prepareProviderPageReady(session.activePage, providerKey, session);
   return session.activePage;
@@ -1325,12 +1504,13 @@ async function getProviderPageLocked(
 export async function getProviderPage(
   providerKey: ProviderId,
   requestedBrowser?: BrowserId,
-  sessionKey: string = DEFAULT_BRIDGE_SESSION_KEY
+  sessionKey: string = DEFAULT_BRIDGE_SESSION_KEY,
+  options: { startFreshChat?: boolean } = {}
 ): Promise<Page> {
   const session = getOrCreateSession(sessionKey);
   const task = session.switchLock.then(
-    () => getProviderPageLocked(providerKey, requestedBrowser, session.key),
-    () => getProviderPageLocked(providerKey, requestedBrowser, session.key)
+    () => getProviderPageLocked(providerKey, requestedBrowser, session.key, options),
+    () => getProviderPageLocked(providerKey, requestedBrowser, session.key, options)
   );
   session.switchLock = task.then(
     () => undefined,
@@ -2285,13 +2465,14 @@ export async function executeBrowserBridgeTurn(
   buildOcrQuestionFn: ((imageUploaded: boolean) => Promise<string>) | null = null,
   signal?: AbortSignal,
   requestedBrowser?: BrowserId,
-  sessionKey: string = DEFAULT_BRIDGE_SESSION_KEY
+  sessionKey: string = DEFAULT_BRIDGE_SESSION_KEY,
+  options: { startFreshChat?: boolean } = {}
 ): Promise<string> {
   const provider = PROVIDER_CATALOG[providerKey];
   const selectors = PROVIDER_SELECTORS[providerKey];
   const session = getOrCreateSession(sessionKey);
-  const wasFreshlyWarmed = isPrewarmedPageFresh(session.pageReadyAt.get(providerKey));
-  const assistant = await getProviderPage(providerKey, requestedBrowser, session.key);
+  const wasFreshlyWarmed = !options.startFreshChat && isPrewarmedPageFresh(session.pageReadyAt.get(providerKey));
+  const assistant = await getProviderPage(providerKey, requestedBrowser, session.key, options);
 
   if (!wasFreshlyWarmed) {
     await dismissProviderPopupsFast(assistant, providerKey);
@@ -2486,90 +2667,23 @@ export async function executeBrowserBridgeTurn(
   }
 }
 
-export function buildPersonalizedProfileBlock(profile: Partial<InterviewProfile> = {}): string {
-  const parts: string[] = [];
-  if (profile.role) parts.push(`- Target Role: ${profile.role}`);
-  if (profile.experience) parts.push(`- Experience Level: ${profile.experience}`);
-  if (profile.techStack) parts.push(`- Core Skills & Tech Stack: ${profile.techStack}`);
-  if (profile.companyName) parts.push(`- Target Company / Project Context: ${profile.companyName}`);
-  if (profile.keyDetails) {
-    parts.push(`- Candidate Background, Projects & Achievements:\n${profile.keyDetails}`);
-  }
-  if (!parts.length) return "";
-  return [
-    "[CANDIDATE PROFILE — USE WHEN PERSONALIZING EXAMPLES OR SELF-INTRODUCTIONS]",
-    ...parts
-  ].join("\n");
-}
+export {
+  ASSISTANT_IDENTITY_RULE,
+  buildPersonalizedProfileBlock,
+  buildPromptSetupSnapshot,
+  type PromptSetupSnapshot
+} from "../../shared/interview-helpers";
 
-export interface BuildFinalPromptOptions {
-  interviewMode?: boolean;
-  contextWindowEnabled?: boolean;
-  recentMessages?: Pick<ChatMessage, "role" | "text">[];
-  profile?: Partial<InterviewProfile>;
-  teleprompterMode?: boolean;
-  answerStyle?: string;
-  customTemplate?: string;
-}
-
-const ASSISTANT_IDENTITY_RULE =
-  "[ASSISTANT IDENTITY — ONLY MENTION IF DIRECTLY ASKED]\n" +
-  "Never volunteer your identity unless the user asks who you are, your name, or which model you are. " +
-  "If asked, respond that you are a powerful LLM from QuickRound AI built to answer questions quickly and accurately. " +
-  "Never claim to be Standard AI Chat, DeepAI, ChatGPT, OpenAI, Gemini, Google, Claude, Anthropic, DeepSeek, Perplexity, or Duck.ai.";
+export type BuildFinalPromptOptions = Omit<BuildTurnPromptOptions, "screenEnricher">;
 
 export function buildFinalPrompt(
   rawQuestion: string,
   options: BuildFinalPromptOptions = {}
 ): string {
-  const screenEnriched = enrichScreenPrompt(rawQuestion);
-  const interviewMode = options.interviewMode !== false;
-  const contextBlock =
-    options.contextWindowEnabled !== false
-      ? buildConversationContextBlock(options.recentMessages || [], 3, 2400)
-      : "";
-
-  if (!interviewMode) {
-    return [ASSISTANT_IDENTITY_RULE, contextBlock, screenEnriched].filter(Boolean).join("\n\n");
-  }
-
-  const profile = options.profile || {};
-  const profileBlock = buildPersonalizedProfileBlock(profile);
-  const resumeJdBlock = buildResumeAndJdBlock(profile);
-  const teleprompterBlock = buildTeleprompterInstruction(Boolean(options.teleprompterMode));
-
-  if (screenEnriched.includes("[MULTIPLE-CHOICE & ACCURACY GUIDELINES]")) {
-    return [
-      ASSISTANT_IDENTITY_RULE,
-      screenEnriched,
-      profileBlock,
-      resumeJdBlock,
-      contextBlock,
-      teleprompterBlock,
-      "[DELIVERY STYLE]\nUse clear, simple, interview-ready English with clean Markdown headings, bullets, and code blocks where helpful."
-    ]
-      .filter(Boolean)
-      .join("\n\n");
-  }
-
-  const answerStyle = String(options.answerStyle || "deep_technical").trim().toLowerCase();
-  const preset = getAnswerStylePreset(answerStyle);
-  const template =
-    answerStyle === "deep_technical"
-      ? String(options.customTemplate || "").trim() || DEFAULT_INTERVIEW_TEMPLATE
-      : preset.instruction;
-
-  return [
-    ASSISTANT_IDENTITY_RULE,
-    template,
-    profileBlock,
-    resumeJdBlock,
-    teleprompterBlock,
-    contextBlock,
-    `Question:\n${screenEnriched}`
-  ]
-    .filter(Boolean)
-    .join("\n\n");
+  return buildTurnPrompt(rawQuestion, {
+    ...options,
+    screenEnricher: enrichScreenPrompt
+  });
 }
 
 export async function extractCombinedImageOcrText(

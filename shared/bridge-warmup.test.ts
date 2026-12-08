@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import {
   DEFAULT_BRIDGE_SESSION_KEY,
   doesBridgeModeConflictWithHeadless,
+  isBlankOrNewTabUrl,
   isPrewarmedPageFresh,
   pickIdleSessionKeyToEvict,
+  planProviderPageSelection,
   resolveBridgeSessionKey,
   shouldRunHeadlessBridge
 } from "./bridge-warmup";
@@ -56,3 +58,51 @@ test("pickIdleSessionKeyToEvict selects oldest idle unprotected session when cap
   assert.equal(pickIdleSessionKeyToEvict(sessions, "user:active", 4), "user:old");
   assert.equal(pickIdleSessionKeyToEvict(sessions, "user:active", 5), null);
 });
+
+test("isBlankOrNewTabUrl identifies about:blank and browser new-tab pages accurately", () => {
+  assert.equal(isBlankOrNewTabUrl(""), true);
+  assert.equal(isBlankOrNewTabUrl("about:blank"), true);
+  assert.equal(isBlankOrNewTabUrl("about:blank#blocked"), true);
+  assert.equal(isBlankOrNewTabUrl("chrome://newtab/"), true);
+  assert.equal(isBlankOrNewTabUrl("chrome://new-tab-page/"), true);
+  assert.equal(isBlankOrNewTabUrl("edge://newtab/"), true);
+  assert.equal(isBlankOrNewTabUrl("https://deepai.org/chat"), false);
+  assert.equal(isBlankOrNewTabUrl("https://chatgpt.com/"), false);
+});
+
+test("planProviderPageSelection reuses initial about:blank tab directly instead of opening a second tab", () => {
+  const initialBlank = { id: "tab-1" };
+  const extraBlank = { id: "tab-2" };
+  const plan = planProviderPageSelection(
+    [
+      { page: initialBlank, url: "about:blank", closed: false, claimed: false },
+      { page: extraBlank, url: "chrome://newtab/", closed: false, claimed: false }
+    ],
+    "https://deepai.org"
+  );
+  assert.equal(plan.action, "reuse-blank");
+  assert.equal(plan.page, initialBlank);
+  assert.deepEqual(plan.blankPagesToClose, [extraBlank]);
+
+  const chatGptTab = { id: "tab-chatgpt" };
+  const secondToolPlan = planProviderPageSelection(
+    [{ page: chatGptTab, url: "https://chatgpt.com/", closed: false, claimed: true }],
+    "https://deepai.org"
+  );
+  assert.equal(secondToolPlan.action, "create-new");
+  assert.equal(secondToolPlan.page, null);
+  assert.deepEqual(secondToolPlan.blankPagesToClose, []);
+
+  const cdpPlan = planProviderPageSelection(
+    [
+      { page: chatGptTab, url: "https://chatgpt.com/", closed: false, claimed: false },
+      { page: initialBlank, url: "about:blank", closed: false, claimed: false }
+    ],
+    "https://chatgpt.com",
+    { allowExistingOrigin: true, closeExtraBlankPages: false }
+  );
+  assert.equal(cdpPlan.action, "reuse-origin");
+  assert.equal(cdpPlan.page, chatGptTab);
+  assert.deepEqual(cdpPlan.blankPagesToClose, []);
+});
+
