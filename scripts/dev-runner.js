@@ -247,7 +247,7 @@ async function main() {
     if (!binaryCheck.ok) {
       console.warn(binaryCheck.reason);
       console.warn(
-        `Keeping web server running at http://127.0.0.1:${port}. Open it in your browser, or run "npm install" to restore Electron.`
+        `Keeping web server running at http://127.0.0.1:${port}. Open it in your browser, or run "npm run desktop:install" to restore Electron.`
       );
       await keepWebServerAlive();
       return;

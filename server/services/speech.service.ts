@@ -530,43 +530,43 @@ export async function getAsrPipeline(): Promise<ActiveAsrPipeline> {
         const transformers = await loadTransformers();
         configureTransformersEnv(transformers);
 
-        try {
-          // Prefer full-precision acoustic encoder + fast int8 decoder (~105ms/3s, higher accuracy)
-          const fn = await loadAsrPipelineWithOfflineRecovery(
-            transformers,
-            MOONSHINE_MODEL,
-            { encoder_model: "fp32", decoder_model_merged: "q8" },
-            ["encoder_model.onnx", "decoder_model_merged"]
-          );
-          asrCooldownUntil = 0;
-          lastAsrInitError = null;
-          return { fn, engine: "local-moonshine", model: MOONSHINE_MODEL };
-        } catch (mixedMoonshineErr) {
+        const preferLightweightModel = Boolean(process.env.K_SERVICE);
+        if (!preferLightweightModel) {
           try {
-            // Fall back to lightweight Moonshine quantized weights (smaller download / already cached q8)
+            // Prefer full-precision acoustic encoder + fast int8 decoder (~105ms/3s, higher accuracy)
             const fn = await loadAsrPipelineWithOfflineRecovery(
               transformers,
               MOONSHINE_MODEL,
-              "q8",
-              ["encoder_model_quantized.onnx", "decoder_model_merged"]
+              { encoder_model: "fp32", decoder_model_merged: "q8" },
+              ["encoder_model.onnx", "decoder_model_merged"]
             );
             asrCooldownUntil = 0;
             lastAsrInitError = null;
             return { fn, engine: "local-moonshine", model: MOONSHINE_MODEL };
-          } catch (moonshineErr) {
-            logger.warn("Moonshine ASR init failed, falling back to Whisper Base", {
-              error:
-                moonshineErr instanceof Error
-                  ? moonshineErr.message
-                  : mixedMoonshineErr instanceof Error
-                    ? mixedMoonshineErr.message
-                    : String(moonshineErr)
-            });
-            const fn = await loadAsrPipelineWithOfflineRecovery(transformers, WHISPER_FALLBACK_MODEL, "q8");
-            asrCooldownUntil = 0;
-            lastAsrInitError = null;
-            return { fn, engine: "local-whisper", model: WHISPER_FALLBACK_MODEL };
+          } catch {
+            // Fall through to compact q8 Moonshine weights
           }
+        }
+
+        try {
+          // Compact Moonshine quantized weights (~28MB encoder, safe for serverless tmpfs & fast cold load)
+          const fn = await loadAsrPipelineWithOfflineRecovery(
+            transformers,
+            MOONSHINE_MODEL,
+            "q8",
+            ["encoder_model_quantized.onnx", "decoder_model_merged"]
+          );
+          asrCooldownUntil = 0;
+          lastAsrInitError = null;
+          return { fn, engine: "local-moonshine", model: MOONSHINE_MODEL };
+        } catch (moonshineErr) {
+          logger.warn("Moonshine ASR init failed, falling back to Whisper Base", {
+            error: moonshineErr instanceof Error ? moonshineErr.message : String(moonshineErr)
+          });
+          const fn = await loadAsrPipelineWithOfflineRecovery(transformers, WHISPER_FALLBACK_MODEL, "q8");
+          asrCooldownUntil = 0;
+          lastAsrInitError = null;
+          return { fn, engine: "local-whisper", model: WHISPER_FALLBACK_MODEL };
         }
       } catch (whisperErr) {
         activePipelinePromise = null;

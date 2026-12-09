@@ -31,6 +31,7 @@ jobs:
           else
             npm install --no-audit --no-fund
           fi
+          npm run desktop:install
 
       - name: Configure desktop release metadata
         shell: bash

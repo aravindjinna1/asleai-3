@@ -4,6 +4,9 @@
   "version": "1.0.0",
   "description": "Quick Round AI Desktop Companion with remote frontend sync and automatic GitHub Releases updates",
   "main": "electron/main.js",
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "scripts": {
     "start": "NODE_ENV=production node dist/server.js",
     "dev": "node scripts/dev-runner.js",
@@ -13,6 +16,7 @@
     "electron": "node scripts/dev-runner.js",
     "electron:dev": "node scripts/dev-runner.js",
     "server": "tsx server.ts",
+    "desktop:install": "npm install --no-save electron@^28.3.3 electron-builder@^26.18.0 electron-updater@^6.8.11",
     "desktop:icons": "node scripts/generate-desktop-icons.js",
     "desktop:configure": "node scripts/configure-desktop.js",
     "dist:dir": "node scripts/configure-desktop.js && electron-builder --dir",
@@ -21,8 +25,6 @@
   },
   "devDependencies": {
     "@types/supertest": "^7.2.1",
-    "electron": "^28.3.3",
-    "electron-builder": "^26.18.0",
     "supertest": "^7.3.2",
     "vitest": "^5.1.0"
   },
@@ -164,7 +166,6 @@
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",
-    "electron-updater": "^6.8.11",
     "express": "^4.19.2",
     "express-rate-limit": "^8.7.4",
     "firebase": "^13.4.0",

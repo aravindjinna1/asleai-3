@@ -188,8 +188,10 @@ export async function bootstrap(): Promise<void> {
       warmReq.on("error", () => {});
     }
 
+    const isCloudRunServerless = Boolean(process.env.K_SERVICE);
     if (
       cfg.nodeEnv !== "test" &&
+      !isCloudRunServerless &&
       process.env.AI_BRIDGE_WARMUP_WHISPER !== "false"
     ) {
       whisperWarmupTimer = setTimeout(() => {

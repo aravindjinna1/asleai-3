@@ -11,7 +11,7 @@
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
     "resolveJsonModule": true,
-    "sourceMap": true,
+    "sourceMap": false,
     "noImplicitOverride": true,
     "noUncheckedIndexedAccess": false
   },
@@ -26,6 +26,7 @@
     ".next",
     "app/**",
     "client/**",
-    "tests/**"
+    "tests/**",
+    "**/*.test.ts"
   ]
 }

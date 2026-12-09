@@ -29,6 +29,8 @@ function runStep(label, command, args, env) {
   }
 }
 
+const fs = require("node:fs");
+
 const buildEnv = {
   ...process.env,
   NODE_ENV: "production"
@@ -36,3 +38,16 @@ const buildEnv = {
 
 runStep("server TypeScript build", resolveLocalBin("tsc"), ["-p", "tsconfig.server.json"], buildEnv);
 runStep("Next.js production build", resolveLocalBin("next"), ["build"], buildEnv);
+
+for (const pruneDir of [
+  path.join(ROOT_DIR, ".next", "cache"),
+  path.join(ROOT_DIR, ".next", "dev")
+]) {
+  try {
+    if (fs.existsSync(pruneDir)) {
+      fs.rmSync(pruneDir, { recursive: true, force: true });
+    }
+  } catch {
+    // Non-fatal cleanup
+  }
+}
