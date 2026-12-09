@@ -91,6 +91,20 @@ export function getAiBridgeHeadless(): boolean {
   return shouldRunHeadlessBridge(mergedEnv);
 }
 
+export function resolveServerPort(
+  nodeEnv: AppConfig["nodeEnv"],
+  env: Record<string, string | undefined> = process.env
+): number {
+  const envPort =
+    nodeEnv === "production"
+      ? env.PORT
+      : env.PORT !== "8080"
+        ? env.PORT
+        : undefined;
+  const rawPort = Number(env.APP_PORT || envPort || 3000);
+  return Number.isFinite(rawPort) && rawPort > 0 ? rawPort : 3000;
+}
+
 export function getConfig(): AppConfig {
   if (cachedConfig) return cachedConfig;
 
@@ -103,8 +117,7 @@ export function getConfig(): AppConfig {
   const jwtRefreshSecret =
     process.env.JWT_REFRESH_SECRET?.trim() || `${jwtSecret}:refresh`;
 
-  const rawPort = Number(process.env.APP_PORT || (process.env.PORT !== "8080" ? process.env.PORT : 3000));
-  const port = Number.isFinite(rawPort) && rawPort > 0 ? rawPort : 3000;
+  const port = resolveServerPort(nodeEnv, process.env);
 
   cachedConfig = {
     nodeEnv,

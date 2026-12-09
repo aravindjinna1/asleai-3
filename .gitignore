@@ -6,3 +6,4 @@ data/
 dist/
 dist-electron/
 *.log
+.playwright-cli/

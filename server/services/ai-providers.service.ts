@@ -2122,7 +2122,6 @@ async function streamDirectGemini(
   const ai = new GoogleGenAI({
     apiKey,
     httpOptions: {
-      apiVersion: "v1beta",
       headers: { "User-Agent": "aistudio-build" }
     }
   });
