@@ -179,10 +179,41 @@ describe("shared/interview-helpers", () => {
       )
     ).toBe("and so my fellow Americans, ask not what your country can do for you");
 
-    const { getSpeechEngineInfo } = await import("../server/services/speech.service");
+    const { getSpeechEngineInfo, wrapPcm16AsWav, transcribeWithGeminiFallback } = await import(
+      "../server/services/speech.service"
+    );
     const info = getSpeechEngineInfo();
     expect(["local-streaming", "local-moonshine", "local-whisper"]).toContain(info.engine);
     expect(info.engine).not.toMatch(/gemini|openai|claude/i);
+
+    const wav = wrapPcm16AsWav(Buffer.alloc(320), 16000);
+    expect(wav.subarray(0, 4).toString("ascii")).toBe("RIFF");
+    expect(wav.subarray(8, 12).toString("ascii")).toBe("WAVE");
+    expect(wav.length).toBe(44 + 320);
+
+    let capturedModel = "";
+    let capturedMime = "";
+    const fallbackOut = await transcribeWithGeminiFallback(new Float32Array([0.1, -0.1, 0.2]), {
+      rms: 0.1,
+      resolveGeminiApiKey: () => "test-gemini-key",
+      clientFactory: () =>
+        ({
+          models: {
+            generateContent: async (args: {
+              model: string;
+              contents: { parts: Array<{ inlineData?: { mimeType: string; data: string } }> };
+            }) => {
+              capturedModel = args.model;
+              capturedMime = args.contents.parts[0]?.inlineData?.mimeType || "";
+              return { text: "explain node js [BLANK_AUDIO]" };
+            }
+          }
+        }) as unknown as import("@google/genai").GoogleGenAI
+    });
+    expect(capturedModel).toBe("gemini-3.5-transcribe");
+    expect(capturedMime).toBe("audio/wav");
+    expect(fallbackOut.engine).toBe("cloud-fallback");
+    expect(fallbackOut.text).toBe("explain Node.js");
   });
 
   it("never suggests a Duck.ai API key in Browser Bridge gate guidance", async () => {

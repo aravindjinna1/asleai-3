@@ -124,12 +124,17 @@ describe("usage-timer pure state & persistence logic", () => {
     expect(afterTick.appliedSeconds).toBe(0);
   });
 
-  it("keeps Pro and Premium timers strictly separate and tied to active pricing limits", () => {
-    let doc = createDefaultUsageTimerDoc("2026-12-01T10:00:00.000Z", 10, 35);
+  it("keeps Pro (5h) and Premium (20h) timers strictly separate and tied to active pricing limits", () => {
+    expect(DEFAULT_PRO_HOURS).toBe(5);
+    expect(DEFAULT_PREMIUM_HOURS).toBe(20);
+
+    let doc = createDefaultUsageTimerDoc("2026-12-01T10:00:00.000Z");
+    expect(doc.pro.totalSeconds).toBe(5 * 3600);
+    expect(doc.premium.totalSeconds).toBe(20 * 3600);
 
     doc = activatePaidPlanUsageTimer(doc, {
       planId: "pro",
-      limitHours: 12,
+      limitHours: 5,
       periodStart: "2026-12-01T10:00:00.000Z",
       periodEnd: "2026-12-31T10:00:00.000Z",
       nowIso: "2026-12-01T10:00:00.000Z"
@@ -141,8 +146,8 @@ describe("usage-timer pure state & persistence logic", () => {
       nowIso: "2026-12-01T10:05:00.000Z"
     });
     expect(proUsed.state.countMode).toBe("ai_usage");
-    expect(proUsed.state.totalSeconds).toBe(12 * 3600);
-    expect(proUsed.state.remainingSeconds).toBe(12 * 3600 - 120);
+    expect(proUsed.state.totalSeconds).toBe(5 * 3600);
+    expect(proUsed.state.remainingSeconds).toBe(5 * 3600 - 120);
     // Free & Premium untouched
     expect(proUsed.doc.free.usedSeconds).toBe(0);
     expect(proUsed.doc.premium.usedSeconds).toBe(0);
@@ -150,19 +155,19 @@ describe("usage-timer pure state & persistence logic", () => {
     // Activating Premium resets only Premium bucket and preserves Pro & Free history
     const withPremium = activatePaidPlanUsageTimer(proUsed.doc, {
       planId: "premium",
-      limitHours: 35,
+      limitHours: 20,
       periodStart: "2026-12-01T11:00:00.000Z",
       periodEnd: "2026-12-31T11:00:00.000Z",
       nowIso: "2026-12-01T11:00:00.000Z"
     });
     expect(withPremium.pro.usedSeconds).toBe(120);
-    expect(withPremium.premium.totalSeconds).toBe(35 * 3600);
+    expect(withPremium.premium.totalSeconds).toBe(20 * 3600);
     expect(withPremium.premium.usedSeconds).toBe(0);
 
     const premState = buildUsageTimerState(withPremium, { tier: "premium" });
     expect(premState.countMode).toBe("ai_usage");
     expect(premState.canPause).toBe(false);
-    expect(premState.remainingSeconds).toBe(126000);
+    expect(premState.remainingSeconds).toBe(72000);
   });
 
   it("maps trial/expired subscriptions to free tier and paid active plans to their tier", () => {
@@ -200,26 +205,42 @@ describe("usage-timer pure state & persistence logic", () => {
     ).toBe("premium");
   });
 
-  it("formats countdown clocks cleanly in MM:SS and HH:MM:SS and handles renewal resets", () => {
+  it("formats countdown clocks cleanly in MM:SS and HH:MM:SS, resizes legacy timers, and handles renewal resets", () => {
     expect(formatCountdownClock(1800)).toBe("30:00");
     expect(formatCountdownClock(65)).toBe("01:05");
-    expect(formatCountdownClock(36000)).toBe("10:00:00");
-    expect(formatCountdownClock(126000)).toBe("35:00:00");
+    expect(formatCountdownClock(18000)).toBe("05:00:00");
+    expect(formatCountdownClock(72000)).toBe("20:00:00");
 
-    const base = normalizeUsageTimerDoc({
-      pro: {
-        totalSeconds: 36000,
-        usedSeconds: 500,
-        periodStart: "2026-11-01T00:00:00.000Z",
-        periodEnd: "2026-12-01T00:00:00.000Z"
-      }
-    });
-    const renewed = syncTimerBucketWithSubscription(base, {
+    const legacyNormalized = normalizeUsageTimerDoc(
+      {
+        pro: {
+          totalSeconds: 36000,
+          usedSeconds: 500,
+          periodStart: "2026-11-01T00:00:00.000Z",
+          periodEnd: "2026-12-01T00:00:00.000Z"
+        },
+        premium: {
+          totalSeconds: 126000,
+          usedSeconds: 90000,
+          periodStart: "2026-11-01T00:00:00.000Z",
+          periodEnd: "2026-12-01T00:00:00.000Z"
+        }
+      },
+      "2026-11-15T00:00:00.000Z",
+      { pro: 5, premium: 20 }
+    );
+    expect(legacyNormalized.pro.totalSeconds).toBe(18000);
+    expect(legacyNormalized.pro.usedSeconds).toBe(500);
+    expect(legacyNormalized.premium.totalSeconds).toBe(72000);
+    expect(legacyNormalized.premium.usedSeconds).toBe(72000);
+
+    const renewed = syncTimerBucketWithSubscription(legacyNormalized, {
       tier: "pro",
-      planHours: 10,
+      planHours: 5,
       periodStart: "2026-12-02T00:00:00.000Z",
       periodEnd: "2027-01-01T00:00:00.000Z"
     });
+    expect(renewed.pro.totalSeconds).toBe(18000);
     expect(renewed.pro.usedSeconds).toBe(0);
   });
 });

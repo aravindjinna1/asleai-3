@@ -10,6 +10,7 @@ import {
 } from "../services/speech.service";
 import type { ListenWsServerMessage } from "../../shared/types";
 import { incrementUserUsageRepo } from "../db/profile.repo";
+import { getUserApiKeysRepo } from "../db/users.repo";
 import { logger } from "../utils/logger";
 
 const MAX_UTTERANCE_BYTES = 16000 * 2 * 9.5; // Hard ceiling ~9.5s if rolling not triggered earlier
@@ -152,6 +153,19 @@ export function createListenWebSocketHandler() {
 
     safeSend({ type: "ready", ...getSpeechEngineInfo() });
 
+    let cachedFallbackGeminiKey: string | null | undefined;
+    const resolveFallbackGeminiApiKey = async (): Promise<string | null> => {
+      if (cachedFallbackGeminiKey !== undefined) return cachedFallbackGeminiKey;
+      if (!wsUser?.userId) {
+        cachedFallbackGeminiKey = null;
+        return null;
+      }
+      cachedFallbackGeminiKey = await getUserApiKeysRepo(wsUser.userId)
+        .then((keys) => keys?.gemini?.trim() || null)
+        .catch(() => null);
+      return cachedFallbackGeminiKey;
+    };
+
     const runMoonshineInterimPass = () => {
       if (closed || utteranceChunks.length === 0) return;
       if (interimBusy) {
@@ -169,6 +183,7 @@ export function createListenWebSocketHandler() {
 
       transcribePcm16Streaming(snapshot, {
         signal: abortCtrl.signal,
+        resolveFallbackGeminiApiKey,
         onPartialText: (partial) => {
           if (closed || abortCtrl.signal.aborted || targetSeq !== seqCounter) return;
           if (partial && partial !== lastInterimTextForSeq) {
@@ -276,6 +291,7 @@ export function createListenWebSocketHandler() {
           if (closed) return;
           let lastFinalPartial = "";
           const result = await transcribePcm16Streaming(merged, {
+            resolveFallbackGeminiApiKey,
             onPartialText: localStream
               ? undefined
               : (partial) => {
@@ -364,6 +380,7 @@ export function createListenWebSocketHandler() {
           .then(async () => {
             if (closed) return;
             const result = await transcribePcm16Streaming(pcmBuffer, {
+              resolveFallbackGeminiApiKey,
               onPartialText: (partial) => {
                 if (!closed && partial) {
                   safeSend({ type: "interim", text: partial, seq: legacySeq });

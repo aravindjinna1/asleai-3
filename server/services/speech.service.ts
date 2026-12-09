@@ -1,5 +1,5 @@
+import { GoogleGenAI } from "@google/genai";
 import fs from "fs";
-import os from "os";
 import path from "path";
 import { pipeline as streamPipeline } from "stream/promises";
 import { cleanInterviewTranscript } from "../../shared/interview-helpers";
@@ -12,14 +12,49 @@ import { logger } from "../utils/logger";
 import {
   findOnnxRuntimeNodeWinBinDir,
   findSherpaNativePackageDir,
+  float32ToInt16PcmBuffer,
   isMissingNativeSpeechAddonError,
   isNativeBindingLoadError,
-  prependDirToPathEnv
+  migrateLegacySpeechCacheIfNeeded,
+  prependDirToPathEnv,
+  resilientFetchWithMirrors,
+  resolvePersistentSpeechCacheDir
 } from "./speech.helpers";
 
-const SPEECH_CACHE_DIR = path.join(os.tmpdir(), "ai-bridge-speech");
+const SPEECH_CACHE_DIR = resolvePersistentSpeechCacheDir();
 const TRANSFORMERS_CACHE_DIR = path.join(SPEECH_CACHE_DIR, "transformers");
 const ZIPFORMER_CACHE_DIR = path.join(SPEECH_CACHE_DIR, "zipformer-en");
+const FAILURE_RETRY_COOLDOWN_MS = 30_000;
+
+let speechCacheMigrated = false;
+let preferHfMirror = false;
+let loggedMirrorFailover = false;
+
+function prepareSpeechCacheDirs(): void {
+  ensureDir(SPEECH_CACHE_DIR);
+  ensureDir(TRANSFORMERS_CACHE_DIR);
+  ensureDir(ZIPFORMER_CACHE_DIR);
+  if (!speechCacheMigrated) {
+    speechCacheMigrated = true;
+    const migrated = migrateLegacySpeechCacheIfNeeded(SPEECH_CACHE_DIR);
+    if (migrated) {
+      logger.info("Migrated cached speech models into persistent storage.", {
+        cacheDir: SPEECH_CACHE_DIR
+      });
+    }
+  }
+}
+
+function markMirrorPreferred(mirrorUrl: string, primaryUrl: string): void {
+  preferHfMirror = true;
+  if (!loggedMirrorFailover) {
+    loggedMirrorFailover = true;
+    logger.info("HuggingFace primary host unreachable; switched speech downloads to mirror.", {
+      primaryUrl,
+      mirrorUrl
+    });
+  }
+}
 
 const MOONSHINE_MODEL =
   process.env.AI_BRIDGE_MOONSHINE_MODEL?.trim() || "onnx-community/moonshine-base-ONNX";
@@ -102,10 +137,16 @@ interface ActiveAsrPipeline {
 }
 
 let activePipelinePromise: Promise<ActiveAsrPipeline> | null = null;
+let asrCooldownUntil = 0;
+let lastAsrInitError: string | null = null;
 let streamingRecognizerPromise: Promise<OnlineRecognizerLike> | null = null;
+let streamingCooldownUntil = 0;
+let lastStreamingInitError: string | null = null;
 let streamingRecognizerReady = false;
 let transformersModulePromise: Promise<typeof import("@huggingface/transformers")> | null = null;
 let asrInferenceLock: Promise<void> = Promise.resolve();
+let envGeminiSpeechAi: GoogleGenAI | null = null;
+let envGeminiSpeechApiKey = "";
 
 function runWithAsrLock<T>(task: () => Promise<T>): Promise<T> {
   const prev = asrInferenceLock;
@@ -234,20 +275,35 @@ async function loadTransformersWithWasmFallback(): Promise<typeof import("@huggi
   }
 }
 
+function configureTransformersEnv(tf: typeof import("@huggingface/transformers")): void {
+  prepareSpeechCacheDirs();
+  tf.env.cacheDir = TRANSFORMERS_CACHE_DIR;
+  tf.env.useFSCache = true;
+  tf.env.allowLocalModels = true;
+  tf.env.allowRemoteModels = true;
+  tf.env.fetch = (input: RequestInfo | URL, init?: RequestInit) =>
+    resilientFetchWithMirrors(input, init, {
+      preferMirrorFirst: preferHfMirror,
+      timeoutMs: 25000,
+      onMirrorUsed: markMirrorPreferred
+    });
+}
+
 async function loadTransformers() {
   if (!transformersModulePromise) {
     transformersModulePromise = (async () => {
       const nativeCheck = tryLoadNativeOnnxRuntimeNode();
+      let tf: typeof import("@huggingface/transformers");
       if (nativeCheck.ok) {
-        return import("@huggingface/transformers");
-      }
-
-      if (isNativeBindingLoadError(nativeCheck.error)) {
+        tf = await import("@huggingface/transformers");
+      } else if (isNativeBindingLoadError(nativeCheck.error)) {
         logger.info("Native onnxruntime-node binding unavailable; using WebAssembly speech runtime.");
-        return loadTransformersWithWasmFallback();
+        tf = await loadTransformersWithWasmFallback();
+      } else {
+        tf = await import("@huggingface/transformers");
       }
-
-      return import("@huggingface/transformers");
+      configureTransformersEnv(tf);
+      return tf;
     })().catch((err) => {
       transformersModulePromise = null;
       throw err;
@@ -264,7 +320,11 @@ async function ensureFileDownloaded(url: string, destPath: string): Promise<void
   } catch {}
 
   const tmpPath = `${destPath}.tmp-${process.pid}-${Date.now()}`;
-  const res = await fetch(url);
+  const res = await resilientFetchWithMirrors(url, undefined, {
+    preferMirrorFirst: preferHfMirror,
+    timeoutMs: 45000,
+    onMirrorUsed: markMirrorPreferred
+  });
   if (!res.ok || !res.body) {
     throw new Error(`HTTP ${res.status} downloading ${path.basename(destPath)}`);
   }
@@ -322,9 +382,54 @@ async function loadSherpaOnnx(): Promise<{
   };
 }
 
+function hasModelFilesInCache(modelId: string): boolean {
+  try {
+    const modelDir = path.join(TRANSFORMERS_CACHE_DIR, ...modelId.split("/"));
+    return fs.existsSync(path.join(modelDir, "config.json")) && fs.existsSync(path.join(modelDir, "onnx"));
+  } catch {
+    return false;
+  }
+}
+
+async function loadAsrPipelineWithOfflineRecovery(
+  transformers: typeof import("@huggingface/transformers"),
+  modelId: string
+): Promise<AsrPipelineFn> {
+  // Fast zero-network path when weights are already cached on disk
+  if (hasModelFilesInCache(modelId)) {
+    try {
+      return (await transformers.pipeline("automatic-speech-recognition", modelId, {
+        dtype: "q8",
+        local_files_only: true
+      })) as unknown as AsrPipelineFn;
+    } catch {
+      // Cache may be partial; fall through to resilient online download + mirrors
+    }
+  }
+
+  try {
+    return (await transformers.pipeline("automatic-speech-recognition", modelId, {
+      dtype: "q8"
+    })) as unknown as AsrPipelineFn;
+  } catch (onlineErr) {
+    // One last offline recovery attempt in case remote config check failed despite cached weights
+    try {
+      return (await transformers.pipeline("automatic-speech-recognition", modelId, {
+        dtype: "q8",
+        local_files_only: true
+      })) as unknown as AsrPipelineFn;
+    } catch {
+      throw onlineErr;
+    }
+  }
+}
+
 async function getStreamingRecognizer(): Promise<OnlineRecognizerLike> {
   if (!streamingRecognizerPromise) {
-    ensureDir(ZIPFORMER_CACHE_DIR);
+    if (Date.now() < streamingCooldownUntil && lastStreamingInitError) {
+      throw new Error(lastStreamingInitError);
+    }
+    prepareSpeechCacheDirs();
     streamingRecognizerPromise = (async () => {
       try {
         const sherpa = await loadSherpaOnnx();
@@ -363,12 +468,17 @@ async function getStreamingRecognizer(): Promise<OnlineRecognizerLike> {
         });
 
         streamingRecognizerReady = true;
+        streamingCooldownUntil = 0;
+        lastStreamingInitError = null;
         return recognizer;
       } catch (err) {
         streamingRecognizerPromise = null;
         streamingRecognizerReady = false;
         const msg = err instanceof Error ? err.message : String(err);
-        throw new Error(`Streaming Zipformer initialization failed: ${msg}`);
+        const fullMsg = `Streaming Zipformer initialization failed: ${msg}`;
+        lastStreamingInitError = fullMsg;
+        streamingCooldownUntil = Date.now() + (isMissingNativeSpeechAddonError(err) ? 600_000 : FAILURE_RETRY_COOLDOWN_MS);
+        throw new Error(fullMsg);
       }
     })();
   }
@@ -377,33 +487,36 @@ async function getStreamingRecognizer(): Promise<OnlineRecognizerLike> {
 
 export async function getAsrPipeline(): Promise<ActiveAsrPipeline> {
   if (!activePipelinePromise) {
-    ensureDir(TRANSFORMERS_CACHE_DIR);
+    if (Date.now() < asrCooldownUntil && lastAsrInitError) {
+      throw new Error(lastAsrInitError);
+    }
+    prepareSpeechCacheDirs();
     activePipelinePromise = (async () => {
-      const transformers = await loadTransformers();
-      transformers.env.cacheDir = TRANSFORMERS_CACHE_DIR;
-      transformers.env.allowLocalModels = true;
-
       try {
-        const fn = (await transformers.pipeline("automatic-speech-recognition", MOONSHINE_MODEL, {
-          dtype: "q8"
-        })) as unknown as AsrPipelineFn;
-        return { fn, engine: "local-moonshine", model: MOONSHINE_MODEL };
-      } catch (moonshineErr) {
-        logger.warn("Moonshine ASR init failed, falling back to Whisper Base", {
-          error: moonshineErr instanceof Error ? moonshineErr.message : String(moonshineErr)
-        });
+        const transformers = await loadTransformers();
+        configureTransformersEnv(transformers);
+
         try {
-          const fn = (await transformers.pipeline(
-            "automatic-speech-recognition",
-            WHISPER_FALLBACK_MODEL,
-            { dtype: "q8" }
-          )) as unknown as AsrPipelineFn;
+          const fn = await loadAsrPipelineWithOfflineRecovery(transformers, MOONSHINE_MODEL);
+          asrCooldownUntil = 0;
+          lastAsrInitError = null;
+          return { fn, engine: "local-moonshine", model: MOONSHINE_MODEL };
+        } catch (moonshineErr) {
+          logger.warn("Moonshine ASR init failed, falling back to Whisper Base", {
+            error: moonshineErr instanceof Error ? moonshineErr.message : String(moonshineErr)
+          });
+          const fn = await loadAsrPipelineWithOfflineRecovery(transformers, WHISPER_FALLBACK_MODEL);
+          asrCooldownUntil = 0;
+          lastAsrInitError = null;
           return { fn, engine: "local-whisper", model: WHISPER_FALLBACK_MODEL };
-        } catch (whisperErr) {
-          activePipelinePromise = null;
-          const msg = whisperErr instanceof Error ? whisperErr.message : "Could not load local speech model.";
-          throw new Error(`Local speech initialization failed: ${msg}`);
         }
+      } catch (whisperErr) {
+        activePipelinePromise = null;
+        const msg = whisperErr instanceof Error ? whisperErr.message : "Could not load local speech model.";
+        const fullMsg = `Local speech initialization failed: ${msg}`;
+        lastAsrInitError = fullMsg;
+        asrCooldownUntil = Date.now() + FAILURE_RETRY_COOLDOWN_MS;
+        throw new Error(fullMsg);
       }
     })();
   }
@@ -712,17 +825,78 @@ function createTextStreamer(
   }
 }
 
+function getGeminiSpeechClient(apiKey: string): GoogleGenAI {
+  const envKey = process.env.GEMINI_API_KEY?.trim() || "";
+  if (envKey && apiKey === envKey) {
+    if (!envGeminiSpeechAi || envGeminiSpeechApiKey !== envKey) {
+      envGeminiSpeechApiKey = envKey;
+      envGeminiSpeechAi = new GoogleGenAI({
+        apiKey: envKey,
+        httpOptions: {
+          headers: { "User-Agent": "aistudio-build" }
+        }
+      });
+    }
+    return envGeminiSpeechAi;
+  }
+
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: { "User-Agent": "aistudio-build" }
+    }
+  });
+}
+
+export async function transcribeWithGeminiFallback(
+  float32Samples: Float32Array,
+  options: {
+    rms?: number;
+    resolveGeminiApiKey?: () => Promise<string | null> | string | null;
+    clientFactory?: (apiKey: string) => GoogleGenAI;
+  } = {}
+): Promise<{ text: string; engine: "cloud-fallback" }> {
+  const envKey = process.env.GEMINI_API_KEY?.trim() || "";
+  const resolvedKey = envKey || (await options.resolveGeminiApiKey?.())?.trim() || "";
+  if (!resolvedKey) {
+    throw new Error("GEMINI_API_KEY is not configured for fallback transcription.");
+  }
+
+  const trimmedPcm16 = float32ToInt16PcmBuffer(float32Samples);
+  const wavBuffer = wrapPcm16AsWav(trimmedPcm16, 16000);
+  const ai = (options.clientFactory ?? getGeminiSpeechClient)(resolvedKey);
+
+  const response = await ai.models.generateContent({
+    model: "gemini-3.5-transcribe",
+    contents: {
+      parts: [
+        {
+          inlineData: {
+            mimeType: "audio/wav",
+            data: wavBuffer.toString("base64")
+          }
+        },
+        { text: "Transcribe this spoken audio accurately. Output only the spoken text." }
+      ]
+    }
+  });
+
+  const text = cleanTranscriptText(response.text || "", options.rms ?? 1);
+  return { text, engine: "cloud-fallback" };
+}
+
 export async function transcribePcm16Streaming(
   pcmInt16Buffer: Buffer,
   options: {
     onPartialText?: (partialText: string) => void;
     signal?: AbortSignal;
+    resolveFallbackGeminiApiKey?: () => Promise<string | null> | string | null;
   } = {}
 ): Promise<{
   ok: boolean;
   text: string;
   skippedSilence?: boolean;
-  engine?: LocalSpeechEngineId;
+  engine?: LocalSpeechEngineId | "cloud-fallback";
   durationMs: number;
 }> {
   const startMs = Date.now();
@@ -735,67 +909,92 @@ export async function transcribePcm16Streaming(
     return { ok: true, text: "", skippedSilence: true, durationMs: Date.now() - startMs };
   }
 
-  const [transformers, asr] = await Promise.all([loadTransformers(), getAsrPipeline()]);
-  if (options.signal?.aborted) {
-    return { ok: true, text: "", skippedSilence: true, durationMs: Date.now() - startMs };
-  }
-
-  let streamedRaw = "";
-  let lastPartialEmitted = "";
-
-  const streamer = options.onPartialText
-    ? createTextStreamer(transformers, asr.engine, asr.fn.tokenizer, (piece: string) => {
-        if (options.signal?.aborted) return;
-        streamedRaw += piece;
-        const partialClean = cleanTranscriptText(streamedRaw, rms);
-        if (partialClean && partialClean !== lastPartialEmitted) {
-          lastPartialEmitted = partialClean;
-          options.onPartialText?.(partialClean);
-        }
-      })
-    : undefined;
-
-  const isLongBuffer = float32.length > 16000 * 24;
-  const inferOptions: {
-    chunk_length_s?: number;
-    stride_length_s?: number;
-    streamer?: TextStreamerLike;
-  } = {};
-
-  if (isLongBuffer) {
-    inferOptions.chunk_length_s = 12;
-    inferOptions.stride_length_s = 2;
-  }
-  if (streamer) {
-    inferOptions.streamer = streamer;
-  }
-
-  const result = await runWithAsrLock(async () => {
+  try {
+    const [transformers, asr] = await Promise.all([loadTransformers(), getAsrPipeline()]);
     if (options.signal?.aborted) {
-      return null;
+      return { ok: true, text: "", skippedSilence: true, durationMs: Date.now() - startMs };
     }
-    return asr.fn(float32, inferOptions);
-  });
-  if (options.signal?.aborted && !result) {
-    return { ok: true, text: "", skippedSilence: true, durationMs: Date.now() - startMs };
+
+    let streamedRaw = "";
+    let lastPartialEmitted = "";
+
+    const streamer = options.onPartialText
+      ? createTextStreamer(transformers, asr.engine, asr.fn.tokenizer, (piece: string) => {
+          if (options.signal?.aborted) return;
+          streamedRaw += piece;
+          const partialClean = cleanTranscriptText(streamedRaw, rms);
+          if (partialClean && partialClean !== lastPartialEmitted) {
+            lastPartialEmitted = partialClean;
+            options.onPartialText?.(partialClean);
+          }
+        })
+      : undefined;
+
+    const isLongBuffer = float32.length > 16000 * 24;
+    const inferOptions: {
+      chunk_length_s?: number;
+      stride_length_s?: number;
+      streamer?: TextStreamerLike;
+    } = {};
+
+    if (isLongBuffer) {
+      inferOptions.chunk_length_s = 12;
+      inferOptions.stride_length_s = 2;
+    }
+    if (streamer) {
+      inferOptions.streamer = streamer;
+    }
+
+    const result = await runWithAsrLock(async () => {
+      if (options.signal?.aborted) {
+        return null;
+      }
+      return asr.fn(float32, inferOptions);
+    });
+    if (options.signal?.aborted && !result) {
+      return { ok: true, text: "", skippedSilence: true, durationMs: Date.now() - startMs };
+    }
+    const text = cleanTranscriptText(result?.text || streamedRaw || "", rms);
+    return {
+      ok: true,
+      text,
+      engine: asr.engine,
+      durationMs: Date.now() - startMs
+    };
+  } catch (localErr) {
+    if (options.signal?.aborted) {
+      return { ok: true, text: "", skippedSilence: true, durationMs: Date.now() - startMs };
+    }
+    try {
+      const fallback = await transcribeWithGeminiFallback(float32, {
+        rms,
+        resolveGeminiApiKey: options.resolveFallbackGeminiApiKey
+      });
+      return {
+        ok: true,
+        text: fallback.text,
+        engine: fallback.engine,
+        durationMs: Date.now() - startMs
+      };
+    } catch {
+      throw localErr;
+    }
   }
-  const text = cleanTranscriptText(result?.text || streamedRaw || "", rms);
-  return {
-    ok: true,
-    text,
-    engine: asr.engine,
-    durationMs: Date.now() - startMs
-  };
 }
 
 export async function transcribePcm16(
-  pcmInt16Buffer: Buffer
+  pcmInt16Buffer: Buffer,
+  options: {
+    resolveFallbackGeminiApiKey?: () => Promise<string | null> | string | null;
+  } = {}
 ): Promise<{
   ok: boolean;
   text: string;
   skippedSilence?: boolean;
-  engine?: LocalSpeechEngineId;
+  engine?: LocalSpeechEngineId | "cloud-fallback";
   durationMs: number;
 }> {
-  return transcribePcm16Streaming(pcmInt16Buffer);
+  return transcribePcm16Streaming(pcmInt16Buffer, {
+    resolveFallbackGeminiApiKey: options.resolveFallbackGeminiApiKey
+  });
 }

@@ -260,7 +260,7 @@ export const adminPricingCardInputSchema = z.object({
   yearlyUsd: z.number().min(0).max(1000000).optional(),
   listenQuota: z.string().trim().min(2, "Audio Listen quota label is required.").max(120),
   ocrQuota: z.string().trim().min(2, "Screen OCR quota label is required.").max(120),
-  listenHoursLimit: z.number().min(0).max(10000).optional().default(10),
+  listenHoursLimit: z.number().min(0).max(10000).optional().default(5),
   ocrLimit: z.number().min(0).max(100000).optional().default(50),
   features: z.array(z.string().trim().min(1).max(180)).min(1, "Add at least one plan feature.").max(12),
   ctaLabel: z.string().trim().min(2, "CTA button label is required.").max(60),

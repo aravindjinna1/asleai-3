@@ -15,11 +15,17 @@ describe("shared/pricing", () => {
     expect(names).toEqual(["Free Trial", "Pro", "Premium"]);
   });
 
-  it("keeps Free Trial strictly at ₹0 / $0.00 USD with 1-hour / 10-day trial terms", () => {
+  it("keeps Free Trial strictly at ₹0 / $0.00 USD with 30-minute / 10-day trial terms", () => {
     const trial = PRICING_PLANS.find((p) => p.id === "trial")!;
     expect(trial.isTrial).toBe(true);
-    expect(trial.trialDurationLabel).toBe("1 hour total");
+    expect(trial.trialDurationLabel).toBe("30 minutes total");
     expect(trial.trialValidityLabel).toBe("Valid 10 days");
+    expect(trial.listenHoursLimit).toBe(0.5);
+
+    const pro = PRICING_PLANS.find((p) => p.id === "pro")!;
+    const premium = PRICING_PLANS.find((p) => p.id === "premium")!;
+    expect(pro.listenHoursLimit).toBe(5);
+    expect(premium.listenHoursLimit).toBe(20);
 
     const calc = calculatePlanPricing(trial, 5);
     expect(calc.totalInr).toBe(0);

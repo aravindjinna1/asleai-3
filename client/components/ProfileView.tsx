@@ -503,7 +503,9 @@ export function ProfileView() {
       enabled: productConfig.features.audioListenEnabled,
       note:
         quotas.listenHours.limit > 0
-          ? `${quotas.listenHours.limit} hrs included per billing cycle`
+          ? quotas.listenHours.limit < 1
+            ? `${Math.max(1, Math.round(quotas.listenHours.limit * 60))} min included in trial`
+            : `${quotas.listenHours.limit} hrs included per billing cycle`
           : "Included on active paid & trial plans"
     },
     {
@@ -932,7 +934,9 @@ export function ProfileView() {
                           className="text-xs font-semibold text-slate-700 font-mono tabular-nums"
                         >
                           {formatListenDuration(usage.listenSecondsUsed)} /{" "}
-                          {quotas.listenHours.limit > 0 ? `${quotas.listenHours.limit}h` : "0h limit"}
+                          {quotas.listenHours.limit > 0
+                            ? formatListenDuration(Math.round(quotas.listenHours.limit * 3600))
+                            : "0h limit"}
                         </span>
                       </div>
                       <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden mt-3">
@@ -944,10 +948,15 @@ export function ProfileView() {
                         />
                       </div>
                       <div className="mt-2 flex items-center justify-between text-xs text-slate-500 font-mono tabular-nums">
-                        <span>{usage.listenHoursUsed}h recorded</span>
+                        <span>{formatListenDuration(usage.listenSecondsUsed)} recorded</span>
                         <span>
                           {quotas.listenHours.limit > 0
-                            ? `${quotas.listenHours.remaining}h remaining`
+                            ? `${formatListenDuration(
+                                Math.max(
+                                  0,
+                                  Math.round(quotas.listenHours.limit * 3600) - usage.listenSecondsUsed
+                                )
+                              )} remaining`
                             : activePlan?.listenQuota || "No active quota"}
                         </span>
                       </div>

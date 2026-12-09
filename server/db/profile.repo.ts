@@ -158,7 +158,7 @@ export async function getUserProfileDashboardRepo(
       ? (usageDoc.daily as Record<string, RawDailyUsageBucket>)
       : {};
 
-  const listenLimit = activePlan ? Number(activePlan.listenHoursLimit ?? (activePlan.isTrial ? 1 : 10)) : 0;
+  const listenLimit = activePlan ? Number(activePlan.listenHoursLimit ?? (activePlan.isTrial ? 0.5 : 5)) : 0;
   const ocrLimit = activePlan ? Number(activePlan.ocrLimit ?? (activePlan.isTrial ? 20 : 50)) : 0;
 
   const savedApiKeysMask = Object.fromEntries(

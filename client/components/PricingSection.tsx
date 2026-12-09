@@ -450,7 +450,7 @@ export function PricingSection() {
             </h2>
             <p className="mt-2.5 text-sm sm:text-[15px] text-[#475569] leading-relaxed">
               {trialPlan
-                ? `Begin with a ${trialPlan.trialDurationLabel || "1-hour"} Free Trial valid for ${trialPlan.trialDays ?? 10} days with all features included, or pay securely with Razorpay for Monthly or Annual plans.`
+                ? `Begin with a ${(trialPlan.trialDurationLabel || "30-minute").replace(/\b30\s*minutes?\s*total\b/i, "30-minute")} Free Trial valid for ${trialPlan.trialDays ?? 10} days with all features included, or pay securely with Razorpay for Monthly or Annual plans.`
                 : "Choose the interview capacity plan that fits your schedule and pay securely with Razorpay."}
             </p>
           </div>
@@ -507,7 +507,7 @@ export function PricingSection() {
                 <span className="font-mono tabular-nums font-semibold text-[#0f172a]">
                   ₹{trialPlan?.launchInr ?? 0} Free Trial
                 </span>{" "}
-                ({trialPlan?.trialDurationLabel || "1 hour total usage"} ·{" "}
+                ({trialPlan?.trialDurationLabel || "30 minutes total"} ·{" "}
                 {trialPlan?.trialValidityLabel || `Valid ${trialPlan?.trialDays ?? 10} days`})
                 {proPlan && premiumPlan ? (
                   <>
@@ -537,7 +537,7 @@ export function PricingSection() {
               <div className="flex items-start gap-2">
                 <Check className="w-4 h-4 text-[#059669] mt-0.5 shrink-0" />
                 <span>
-                  Free Trial: ₹{trialPlan?.launchInr ?? 0} for {trialPlan?.trialDurationLabel || "1 hr"} ·{" "}
+                  Free Trial: ₹{trialPlan?.launchInr ?? 0} for {trialPlan?.trialDurationLabel || "30 min"} ·{" "}
                   {trialPlan?.trialDays ?? 10} days
                 </span>
               </div>
@@ -655,7 +655,7 @@ export function PricingSection() {
                     {plan.isTrial ? (
                       <div className="py-5 border-t border-[#f1f5f9]">
                         <div className="text-xs font-mono text-[#64748b]">
-                          All features unlocked · {plan.trialDurationLabel || "1 hour total usage"}
+                          All features unlocked · {plan.trialDurationLabel || "30 minutes total"}
                         </div>
 
                         <div className="mt-2 flex items-baseline gap-1.5">
@@ -666,7 +666,7 @@ export function PricingSection() {
                             {formatInr(plan.launchInr)}
                           </span>
                           <span className="text-xs font-medium text-[#64748b]">
-                            / {plan.trialDurationLabel || "1 hour trial"}
+                            / {plan.trialDurationLabel || "30 minutes total"}
                           </span>
                         </div>
 
@@ -738,7 +738,10 @@ export function PricingSection() {
                         <div className="flex items-center justify-between text-[11px] text-[#64748b] mb-2.5">
                           <span className="font-semibold text-[#0f172a]">Trial Terms</span>
                           <span className="font-mono text-[#64748b] tabular-nums">
-                            {plan.listenHoursLimit ?? 1} hr · {plan.trialDays ?? 10} days
+                            {(plan.listenHoursLimit ?? 0.5) < 1
+                              ? `${Math.max(1, Math.round((plan.listenHoursLimit ?? 0.5) * 60))} min`
+                              : `${plan.listenHoursLimit} hr`}{" "}
+                            · {plan.trialDays ?? 10} days
                           </span>
                         </div>
 
@@ -746,7 +749,7 @@ export function PricingSection() {
                           <div className="flex items-center justify-between gap-2 text-[#475569]">
                             <span>Active Usage Cap</span>
                             <span className="font-mono font-medium text-[#0f172a]">
-                              {plan.trialDurationLabel || `${plan.listenHoursLimit ?? 1} hour total`}
+                              {plan.trialDurationLabel || "30 minutes total"}
                             </span>
                           </div>
                           <div className="flex items-center justify-between gap-2 text-[#475569]">
@@ -1069,7 +1072,7 @@ export function PricingSection() {
                     <div className="flex items-center justify-between text-[#475569]">
                       <span>Trial Usage Limit</span>
                       <span className="font-mono font-semibold text-[#0f172a]">
-                        {previewPlan.trialDurationLabel || "1 hour total"}
+                        {previewPlan.trialDurationLabel || "30 minutes total"}
                       </span>
                     </div>
                     <div className="flex items-center justify-between text-[#475569]">

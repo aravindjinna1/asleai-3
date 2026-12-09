@@ -16,7 +16,7 @@ export const HOME_PRODUCT_CONTEXT = [
   "- Setup & App: Configure profile, resume, and JD in /workspace. Runs in web or Desktop App (translucent overlay, screen-share privacy, always-on-top, Alt+H hide/show).",
   "- Shortcuts: Alt+L (Listen 16kHz audio, works with wired/Bluetooth earbuds, auto-sends on silence), Alt+A (30s audio replay), Alt+R (Stealth Screen Vision & OCR), Alt+M (Controls drawer).",
   "- 5 Answer Styles: Quick Spoken (20-30s), Deep Technical (5-Step), Coding / DSA, System Design, Behavioral / STAR. Includes Teleprompter bold anchors, 1-click follow-ups (Shorter, Speakable Bullets, Code Only, Edge Cases), Bookmarks & 5-question Mock Quiz.",
-  "- Plans: Free Trial (₹0, 1 hr over 10 days); Pro (₹99 Month 1 then ₹900/mo or $9.99/mo, 10 hrs audio + 50 OCR/Vision); Premium (₹299 Month 1 then ₹1,600/mo or $17.99/mo, 35 hrs audio + 250 OCR/Vision + priority failover).",
+  "- Plans: Free Trial (₹0, 30 minutes over 10 days); Pro (₹99 Month 1 then ₹900/mo or $9.99/mo, 5 hrs audio + 50 OCR/Vision); Premium (₹299 Month 1 then ₹1,600/mo or $17.99/mo, 20 hrs audio + 250 OCR/Vision + priority failover).",
   "- Security & Support: Argon2id passwords, TLS 1.3 HTTPS, user-scoped isolation, never shared with recruiters. 24/7 human support at /contact or support@quickround.ai."
 ].join("\n");
 

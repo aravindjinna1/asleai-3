@@ -4,9 +4,9 @@ export const FREE_TRIAL_SECONDS = 30 * 60; // 30 minutes
 export const MAX_FREE_PAUSES = 3;
 export const MAX_PAUSE_HISTORY_ITEMS = 25;
 export const DEFAULT_PRO_HOURS =
-  Number(PRICING_PLANS.find((p) => p.id === "pro")?.listenHoursLimit ?? 10) || 10;
+  Number(PRICING_PLANS.find((p) => p.id === "pro")?.listenHoursLimit ?? 5) || 5;
 export const DEFAULT_PREMIUM_HOURS =
-  Number(PRICING_PLANS.find((p) => p.id === "premium")?.listenHoursLimit ?? 35) || 35;
+  Number(PRICING_PLANS.find((p) => p.id === "premium")?.listenHoursLimit ?? 20) || 20;
 
 export interface UsagePauseRecord {
   pausedAt: string;

@@ -68,7 +68,7 @@ export function UsageTimerModal(props: UsageTimerModalProps) {
 
   const subtitleText = isExpired
     ? props.timer.tier === "free"
-      ? "Your 30-minute free workspace trial has ended. Choose Pro (10 hrs/mo) or Premium (35 hrs/mo) on our Pricing page to keep using AI Chat, Listen, and Read Screen."
+      ? "Your 30-minute free workspace trial has ended. Choose Pro (5 hrs/mo) or Premium (20 hrs/mo) on our Pricing page to keep using AI Chat, Listen, and Read Screen."
       : `You have used all included active AI hours for your ${props.timer.planName} plan this period. Upgrade or renew on our Pricing page to unlock more hours.`
     : isPaused
       ? `AI Chat, Send, Listen, and Read Screen are disabled while paused. You have ${props.timer.pausesRemaining} of ${props.timer.maxPauses} free pauses remaining, with ${clockLabel} left on your timer.`
@@ -180,7 +180,7 @@ export function UsageTimerModal(props: UsageTimerModalProps) {
             ) : (
               paidPlans.map((plan, idx) => {
                 const isPro = plan.id === "pro" || idx === 0;
-                const hours = Number(plan.listenHoursLimit ?? (isPro ? 10 : 35));
+                const hours = Number(plan.listenHoursLimit ?? (isPro ? 5 : 20));
                 return (
                   <div
                     key={plan.id}

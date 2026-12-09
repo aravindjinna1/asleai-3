@@ -299,7 +299,7 @@ export async function ocrCaptureController(req: Request, res: Response): Promise
 }
 
 export async function speechStatusController(_req: Request, res: Response): Promise<void> {
-  res.json(getSpeechEngineInfo());
+  res.json({ ok: true, ...getSpeechEngineInfo() });
 }
 
 export async function transcribePcmController(req: Request, res: Response): Promise<void> {
@@ -317,8 +317,16 @@ export async function transcribePcmController(req: Request, res: Response): Prom
     throw new BadRequestError("Empty audio buffer.");
   }
 
+  const userId = req.user?.userId;
   const durationSec = Math.round((pcmBuffer.length / 32000) * 100) / 100;
-  const result = await transcribePcm16(pcmBuffer);
+  const result = await transcribePcm16(pcmBuffer, {
+    resolveFallbackGeminiApiKey: userId
+      ? () =>
+          getUserApiKeysRepo(userId)
+            .then((keys) => keys?.gemini || null)
+            .catch(() => null)
+      : undefined
+  });
   pcmBuffer = null;
   if (req.user?.userId && (durationSec > 0 || result?.text)) {
     void incrementUserUsageRepo(req.user.userId, {

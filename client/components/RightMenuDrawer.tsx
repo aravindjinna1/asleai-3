@@ -121,7 +121,7 @@ export function RightMenuDrawer(props: RightMenuDrawerProps) {
                 <div className="text-right font-mono tabular-nums text-[11px] text-[#cbd5e1]">
                   <div>{formatListenDuration(effectiveUsed)} used</div>
                   <div className="text-[#94a3b8]">
-                    of {Math.round((timer.totalSeconds / 3600) * 10) / 10}h total
+                    of {formatListenDuration(timer.totalSeconds)} total
                   </div>
                 </div>
               </div>

@@ -566,7 +566,7 @@ export function AuthShell({ initialMode = "login", initialToken = "" }: AuthShel
       body: "Pick up right where you left off with your saved resume context, target job descriptions, revision bookmarks, and live audio presets."
     },
     register: {
-      kicker: "1-Hour Free Trial · Valid 10 Days · ₹0",
+      kicker: "30-Min Free Trial · Valid 10 Days · ₹0",
       headline: "Start your live interview",
       accentWord: "free trial today.",
       body: "Unlock 16kHz AudioWorklet speaker capture, 30-second audio replay, stealth screen OCR, and all 5 answer presets in under two minutes."
@@ -730,7 +730,7 @@ export function AuthShell({ initialMode = "login", initialToken = "" }: AuthShel
               <span aria-hidden="true" className="text-[#cbd5e1]">
                 ·
               </span>
-              <span>1 hour total usage (valid 10 days)</span>
+              <span>30 minutes total usage (valid 10 days)</span>
               <span aria-hidden="true" className="text-[#cbd5e1]">
                 ·
               </span>
@@ -996,7 +996,7 @@ export function AuthShell({ initialMode = "login", initialToken = "" }: AuthShel
                       }}
                       className="font-semibold text-[#6d28d9] hover:text-[#e11d48] transition-colors"
                     >
-                      Start 1-hour Free Trial
+                      Start 30-min Free Trial
                     </a>
                   </p>
                 </form>
@@ -1006,7 +1006,7 @@ export function AuthShell({ initialMode = "login", initialToken = "" }: AuthShel
                 <form noValidate onSubmit={handleRegisterSubmit} className="space-y-5">
                   <div>
                     <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#059669] mb-1">
-                      1-Hour Free Trial · ₹0
+                      30-Min Free Trial · ₹0
                     </p>
                     <h2 className="font-landing-display text-2xl sm:text-[1.7rem] font-semibold text-[#0f172a] tracking-tight">
                       Create account

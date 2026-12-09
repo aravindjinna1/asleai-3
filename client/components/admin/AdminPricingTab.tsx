@@ -77,7 +77,7 @@ function planToFormState(plan: PricingPlan): PlanFormState {
     yearlyInr: Number(plan.yearlyInr ?? Math.round((plan.regularInr || 0) * 12 * 0.8)),
     yearlyUsd: Number(plan.yearlyUsd ?? Math.round((plan.regularUsd || 0) * 12 * 0.8 * 100) / 100),
     discountPercent: Number(plan.discountPercent ?? 0),
-    listenHoursLimit: Number(plan.listenHoursLimit ?? 10),
+    listenHoursLimit: Number(plan.listenHoursLimit ?? (plan.isTrial ? 0.5 : 5)),
     ocrLimit: Number(plan.ocrLimit ?? 50),
     listenQuota: plan.listenQuota,
     ocrQuota: plan.ocrQuota,

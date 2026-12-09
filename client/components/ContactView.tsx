@@ -406,7 +406,7 @@ export function ContactView({ initialCategory = "general_inquiry" }: ContactView
                       Honest Billing &amp; Genuine Product Care
                     </h2>
                     <p className="text-xs text-[#475569] mt-1 leading-relaxed">
-                      Zero dark patterns or generic bot loops. Clear answers on the 1-hour Free Trial, Pro &amp; Premium plans, and strict workspace privacy.
+                      Zero dark patterns or generic bot loops. Clear answers on the 30-minute Free Trial, Pro &amp; Premium plans, and strict workspace privacy.
                     </p>
                   </div>
                 </div>

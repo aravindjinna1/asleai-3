@@ -60,6 +60,8 @@ interface ResolvedUserSubscriptionContext {
 }
 
 async function resolveUserTimerContext(userId: string): Promise<ResolvedUserSubscriptionContext> {
+  const { ensurePricingCardsSeeded } = await import("./admin.repo");
+  await ensurePricingCardsSeeded();
   const { users, subscriptions, pricingCards } = await getCollections();
 
   const user = (await users.findOne(toUserIdQuery(userId), {
@@ -314,6 +316,8 @@ export async function activatePaidPlanTimerRepo(input: {
     return;
   }
 
+  const { ensurePricingCardsSeeded } = await import("./admin.repo");
+  await ensurePricingCardsSeeded();
   const { users, pricingCards } = await getCollections();
   let userDoc: UserRecord | null = null;
   if (input.userId && ObjectId.isValid(input.userId)) {

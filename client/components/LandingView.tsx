@@ -307,7 +307,7 @@ export function LandingView() {
                 href={user ? "/workspace" : "/auth?mode=register"}
                 className="inline-flex items-center gap-2 px-7 py-3.5 rounded-2xl bg-[#7c3aed] hover:bg-[#e11d48] text-sm sm:text-[15px] font-semibold text-white shadow-[0_16px_32px_-8px_rgba(124,58,237,0.42)] hover:shadow-[0_20px_36px_-8px_rgba(225,29,72,0.42)] transition-all duration-200 hover:-translate-y-0.5 active:translate-y-0 whitespace-nowrap shrink-0"
               >
-                <span>{user ? "Launch Workspace" : "Start 1-Hour Free Trial"}</span>
+                <span>{user ? "Launch Workspace" : "Start 30-Min Free Trial"}</span>
                 <ArrowRight className="w-4 h-4" />
               </Link>
 
@@ -333,7 +333,7 @@ export function LandingView() {
             <div className="mt-9 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs sm:text-[13px] font-medium text-[#64748b]">
               <span className="inline-flex items-center gap-1.5 text-[#0f172a]">
                 <ShieldCheck className="w-4 h-4 text-[#059669]" />
-                <span className="tabular-nums">₹0 Free Trial · 1 hr full access</span>
+                <span className="tabular-nums">₹0 Free Trial · 30 min full access</span>
               </span>
               <span aria-hidden="true" className="hidden sm:inline text-[#cbd5e1]">
                 ·

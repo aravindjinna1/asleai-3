@@ -38,6 +38,7 @@ import { activatePaidPlanTimerRepo } from "./usage-timer.repo";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "../utils/errors";
 
 let pricingSeedPromise: Promise<void> | null = null;
+let legacyPlanQuotasSynced = false;
 
 export function docToPricingPlan(doc: Record<string, unknown>): PricingPlan {
   const isTrial = Boolean(doc.isTrial);
@@ -58,7 +59,7 @@ export function docToPricingPlan(doc: Record<string, unknown>): PricingPlan {
     launchInr,
     listenQuota: String(doc.listenQuota || ""),
     ocrQuota: String(doc.ocrQuota || ""),
-    listenHoursLimit: Number(doc.listenHoursLimit ?? (isTrial ? 1 : 10)),
+    listenHoursLimit: Number(doc.listenHoursLimit ?? (isTrial ? 0.5 : 5)),
     ocrLimit: Number(doc.ocrLimit ?? (isTrial ? 20 : 50)),
     features: Array.isArray(doc.features) ? doc.features.map((f) => String(f)) : [],
     ctaLabel: String(doc.ctaLabel || "Select Plan"),
@@ -80,46 +81,154 @@ export function docToPricingPlan(doc: Record<string, unknown>): PricingPlan {
   return basePlan;
 }
 
+async function syncLegacyPricingAndUsageTimers(): Promise<void> {
+  if (legacyPlanQuotasSynced) return;
+  const { pricingCards, users } = await getCollections();
+  const now = new Date();
+
+  const trialSeed = PRICING_PLANS.find((p) => p.id === "trial");
+  if (trialSeed) {
+    const trialDoc = (await pricingCards.findOne({ id: "trial" })) as Record<string, unknown> | null;
+    if (
+      trialDoc &&
+      (Number(trialDoc.listenHoursLimit) === 1 ||
+        String(trialDoc.trialDurationLabel || "").trim() === "1 hour total")
+    ) {
+      await pricingCards.updateOne(
+        { id: "trial" },
+        {
+          $set: {
+            tagline: trialSeed.tagline,
+            trialDurationLabel: trialSeed.trialDurationLabel,
+            listenQuota: trialSeed.listenQuota,
+            ocrQuota: trialSeed.ocrQuota,
+            listenHoursLimit: trialSeed.listenHoursLimit,
+            features: [...trialSeed.features],
+            updatedAt: now
+          }
+        }
+      );
+    }
+  }
+
+  const proSeed = PRICING_PLANS.find((p) => p.id === "pro");
+  if (proSeed) {
+    const proDoc = (await pricingCards.findOne({ id: "pro" })) as Record<string, unknown> | null;
+    if (proDoc && Number(proDoc.listenHoursLimit) === 10) {
+      const updatedFeatures = Array.isArray(proDoc.features)
+        ? proDoc.features.map((f) => String(f).replace(/\b10\s*hrs?\b/gi, "5 hrs"))
+        : [...proSeed.features];
+      await pricingCards.updateOne(
+        { id: "pro" },
+        {
+          $set: {
+            listenQuota: String(proDoc.listenQuota || proSeed.listenQuota).replace(
+              /\b10\s*hrs?\b/gi,
+              "5 hrs"
+            ),
+            listenHoursLimit: proSeed.listenHoursLimit,
+            features: updatedFeatures,
+            updatedAt: now
+          }
+        }
+      );
+    }
+  }
+
+  const premSeed = PRICING_PLANS.find((p) => p.id === "premium");
+  if (premSeed) {
+    const premDoc = (await pricingCards.findOne({ id: "premium" })) as Record<string, unknown> | null;
+    if (premDoc && Number(premDoc.listenHoursLimit) === 35) {
+      const updatedFeatures = Array.isArray(premDoc.features)
+        ? premDoc.features.map((f) => String(f).replace(/\b35\s*hrs?\b/gi, "20 hrs"))
+        : [...premSeed.features];
+      await pricingCards.updateOne(
+        { id: "premium" },
+        {
+          $set: {
+            listenQuota: String(premDoc.listenQuota || premSeed.listenQuota).replace(
+              /\b35\s*hrs?\b/gi,
+              "20 hrs"
+            ),
+            listenHoursLimit: premSeed.listenHoursLimit,
+            features: updatedFeatures,
+            updatedAt: now
+          }
+        }
+      );
+    }
+  }
+
+  // Bring existing user usageTimer buckets in line with 30m Free / 5h Pro / 20h Premium limits
+  await Promise.all([
+    users.updateMany(
+      { "usageTimer.free.totalSeconds": { $gt: 1800 } },
+      {
+        $set: { "usageTimer.free.totalSeconds": 1800, "usageTimer.free.updatedAt": now.toISOString(), updatedAt: now },
+        $min: { "usageTimer.free.usedSeconds": 1800 }
+      }
+    ),
+    users.updateMany(
+      { "usageTimer.pro.totalSeconds": 36000 },
+      {
+        $set: { "usageTimer.pro.totalSeconds": 18000, "usageTimer.pro.updatedAt": now.toISOString(), updatedAt: now },
+        $min: { "usageTimer.pro.usedSeconds": 18000 }
+      }
+    ),
+    users.updateMany(
+      { "usageTimer.premium.totalSeconds": 126000 },
+      {
+        $set: { "usageTimer.premium.totalSeconds": 72000, "usageTimer.premium.updatedAt": now.toISOString(), updatedAt: now },
+        $min: { "usageTimer.premium.usedSeconds": 72000 }
+      }
+    )
+  ]);
+
+  legacyPlanQuotasSynced = true;
+}
+
 export async function ensurePricingCardsSeeded(): Promise<void> {
+  if (legacyPlanQuotasSynced) return;
   if (pricingSeedPromise) return pricingSeedPromise;
   pricingSeedPromise = (async () => {
     try {
       const { pricingCards } = await getCollections();
       const count = await pricingCards.countDocuments({});
-      if (count > 0) return;
-
-      const now = new Date();
-      for (const plan of PRICING_PLANS) {
-        const existing = await pricingCards.findOne({ id: plan.id });
-        if (!existing) {
-          await pricingCards.insertOne({
-            id: plan.id,
-            name: plan.name,
-            tagline: plan.tagline,
-            tierHighlight: plan.tierHighlight || "",
-            isTrial: Boolean(plan.isTrial),
-            trialDurationLabel: plan.trialDurationLabel || "",
-            trialValidityLabel: plan.trialValidityLabel || "",
-            trialDays: plan.trialDays ?? (plan.isTrial ? 10 : 0),
-            regularUsd: plan.regularUsd,
-            regularInr: plan.regularInr,
-            launchInr: plan.launchInr,
-            yearlyInr: resolvePlanYearlyInr(plan),
-            yearlyUsd: resolvePlanYearlyUsd(plan),
-            listenQuota: plan.listenQuota,
-            ocrQuota: plan.ocrQuota,
-            listenHoursLimit: plan.listenHoursLimit ?? (plan.isTrial ? 1 : 10),
-            ocrLimit: plan.ocrLimit ?? (plan.isTrial ? 20 : 50),
-            features: [...plan.features],
-            ctaLabel: plan.ctaLabel,
-            discountPercent: plan.discountPercent ?? 0,
-            isActive: plan.isActive !== false,
-            sortOrder: plan.sortOrder ?? 0,
-            createdAt: now,
-            updatedAt: now
-          });
+      if (count === 0) {
+        const now = new Date();
+        for (const plan of PRICING_PLANS) {
+          const existing = await pricingCards.findOne({ id: plan.id });
+          if (!existing) {
+            await pricingCards.insertOne({
+              id: plan.id,
+              name: plan.name,
+              tagline: plan.tagline,
+              tierHighlight: plan.tierHighlight || "",
+              isTrial: Boolean(plan.isTrial),
+              trialDurationLabel: plan.trialDurationLabel || "",
+              trialValidityLabel: plan.trialValidityLabel || "",
+              trialDays: plan.trialDays ?? (plan.isTrial ? 10 : 0),
+              regularUsd: plan.regularUsd,
+              regularInr: plan.regularInr,
+              launchInr: plan.launchInr,
+              yearlyInr: resolvePlanYearlyInr(plan),
+              yearlyUsd: resolvePlanYearlyUsd(plan),
+              listenQuota: plan.listenQuota,
+              ocrQuota: plan.ocrQuota,
+              listenHoursLimit: plan.listenHoursLimit ?? (plan.isTrial ? 0.5 : 5),
+              ocrLimit: plan.ocrLimit ?? (plan.isTrial ? 20 : 50),
+              features: [...plan.features],
+              ctaLabel: plan.ctaLabel,
+              discountPercent: plan.discountPercent ?? 0,
+              isActive: plan.isActive !== false,
+              sortOrder: plan.sortOrder ?? 0,
+              createdAt: now,
+              updatedAt: now
+            });
+          }
         }
       }
+      await syncLegacyPricingAndUsageTimers();
     } finally {
       pricingSeedPromise = null;
     }
@@ -179,7 +288,7 @@ export async function createPricingCardRepo(input: Partial<PricingPlan> & { name
     tagline: String(input.tagline || "").trim(),
     tierHighlight: String(input.tierHighlight || "").trim(),
     isTrial,
-    trialDurationLabel: String(input.trialDurationLabel || (isTrial ? "1 hour total" : "")).trim(),
+    trialDurationLabel: String(input.trialDurationLabel || (isTrial ? "30 minutes total" : "")).trim(),
     trialValidityLabel: String(
       input.trialValidityLabel || (isTrial ? `Valid ${input.trialDays ?? 10} days` : "")
     ).trim(),
@@ -191,7 +300,7 @@ export async function createPricingCardRepo(input: Partial<PricingPlan> & { name
     yearlyUsd,
     listenQuota: String(input.listenQuota || "").trim(),
     ocrQuota: String(input.ocrQuota || "").trim(),
-    listenHoursLimit: Number(input.listenHoursLimit ?? 10),
+    listenHoursLimit: Number(input.listenHoursLimit ?? (isTrial ? 0.5 : 5)),
     ocrLimit: Number(input.ocrLimit ?? 50),
     features: Array.isArray(input.features) ? input.features.map((f) => f.trim()).filter(Boolean) : [],
     ctaLabel: String(input.ctaLabel || `Choose ${input.name}`).trim(),

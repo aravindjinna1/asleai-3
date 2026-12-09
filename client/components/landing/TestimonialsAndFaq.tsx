@@ -81,8 +81,8 @@ const FAQ_ITEMS = [
     a: "Five built-in presets adapt response structure on the fly: Quick Spoken (20–30s talking points), Deep Technical (5-step breakdown), Coding / DSA (brute vs optimal complexity + commented code), System Design (requirements, schema, scaling, trade-offs), and Behavioral / STAR."
   },
   {
-    q: "How does the 1-hour Free Trial and India Launch pricing work?",
-    a: "The Free Trial costs ₹0 and unlocks all Quick Round AI capabilities for 1 hour of active usage, valid for 10 days with no recurring charge. Pro (₹99 Month 1, then ₹900/mo or $9.99/mo) and Premium (₹299 Month 1, then ₹1,600/mo or $17.99/mo) include explicit monthly Audio Listen and Screen OCR quotas with transparent 1–24 month totals."
+    q: "How does the 30-minute Free Trial and India Launch pricing work?",
+    a: "The Free Trial costs ₹0 and unlocks all Quick Round AI capabilities for 30 minutes of active usage, valid for 10 days with no recurring charge. Pro (₹99 Month 1, then ₹900/mo or $9.99/mo for 5 hrs/month Audio Listen & 50 Screen OCR reads) and Premium (₹299 Month 1, then ₹1,600/mo or $17.99/mo for 20 hrs/month Audio Listen & 250 Screen OCR reads) include transparent 1–24 month totals."
   },
   {
     q: "Are my resume details, chats, and bookmarks private?",
@@ -119,7 +119,7 @@ const INFO_DIALOG_CONTENT: Record<
     subtitle: "Get the most out of Quick Round AI before and during live rounds.",
     points: [
       "Paste concise resume bullet points and your target Job Description inside Profile Settings before starting a call.",
-      "Test Listen (Alt+L) and Read Screen (Alt+R) using the 1-hour Free Trial in a practice tab before your scheduled interview.",
+      "Test Listen (Alt+L) and Read Screen (Alt+R) using the 30-minute Free Trial in a practice tab before your scheduled interview.",
       "After each round, bookmark difficult questions into your Revision tab and generate a 5-question Mock Quiz."
     ]
   },
@@ -137,7 +137,7 @@ const INFO_DIALOG_CONTENT: Record<
     subtitle: "Responsible usage of Quick Round AI.",
     points: [
       "Accounts are intended for individual interview preparation and real-time study assistance.",
-      "Free Trial access is capped at 1 hour of usage within a 10-day validity window from activation.",
+      "Free Trial access is capped at 30 minutes of usage within a 10-day validity window from activation.",
       "Plan pricing displays both launch first-month rates and regular recurring monthly rates transparently prior to checkout."
     ]
   },
@@ -145,7 +145,7 @@ const INFO_DIALOG_CONTENT: Record<
     title: "Refund Policy Summary",
     subtitle: "Transparent trial-first approach.",
     points: [
-      "Every new user can evaluate all features risk-free via the ₹0 1-hour Free Trial before choosing a paid monthly plan.",
+      "Every new user can evaluate all features risk-free via the ₹0 30-minute Free Trial before choosing a paid monthly plan.",
       "Once paid subscriptions launch, billing disputes or accidental duplicate charges can be reviewed by contacting support@quickround.ai within 7 days of billing."
     ]
   },
@@ -375,7 +375,7 @@ export function TestimonialsAndFaq({ user }: TestimonialsAndFaqProps) {
           <div className="rounded-3xl bg-gradient-to-br from-[#0f172a] via-[#1e1b4b] to-[#3b0764] p-8 sm:p-10 lg:p-12 shadow-[0_28px_70px_-18px_rgba(15,23,42,0.35)] flex flex-col lg:flex-row lg:items-center justify-between gap-7">
             <div className="max-w-2xl">
               <p className="text-xs font-mono text-[#34d399] mb-2">
-                1-Hour Free Trial · Valid 10 Days · ₹0
+                30-Min Free Trial · Valid 10 Days · ₹0
               </p>
               <h2 className="font-landing-display text-2xl sm:text-3xl lg:text-[2.35rem] font-semibold tracking-tight text-white [text-wrap:balance]">
                 Ready for your next technical round with Quick Round AI?
@@ -390,7 +390,7 @@ export function TestimonialsAndFaq({ user }: TestimonialsAndFaqProps) {
                 href={user ? "/workspace" : "/auth?mode=register"}
                 className="inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-[#fb7185] hover:bg-[#a78bfa] text-sm font-bold text-[#0f172a] shadow-[0_14px_30px_-8px_rgba(251,113,133,0.45)] hover:shadow-[0_16px_32px_-8px_rgba(167,139,250,0.5)] transition-all duration-200 hover:-translate-y-0.5 whitespace-nowrap shrink-0"
               >
-                <span>{user ? "Open Workspace" : "Start Free 1-Hour Trial"}</span>
+                <span>{user ? "Open Workspace" : "Start Free 30-Min Trial"}</span>
                 <ArrowRight className="w-4 h-4" />
               </Link>
               <a
