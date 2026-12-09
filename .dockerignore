@@ -1,0 +1,16 @@
+node_modules/
+.next/
+dist/
+dist-electron/
+data/
+.git/
+.github/
+.playwright-cli/
+.aistudio/
+build/
+tests/
+*.test.ts
+*.log
+.env
+.env.local
+tsconfig.tsbuildinfo

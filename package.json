@@ -20,8 +20,11 @@
     "dist:win:publish": "node scripts/configure-desktop.js && electron-builder --win nsis --publish always"
   },
   "devDependencies": {
+    "@types/supertest": "^7.2.1",
     "electron": "^28.3.3",
-    "electron-builder": "^26.18.0"
+    "electron-builder": "^26.18.0",
+    "supertest": "^7.3.2",
+    "vitest": "^5.1.0"
   },
   "keywords": [
     "quick-round-ai",
@@ -59,7 +62,6 @@
       "!shared/**",
       "!tests/**",
       "!scripts/**",
-      "!asleai.com/**",
       "!.next/**",
       "!dist/**",
       "!dist-electron/**",
@@ -141,7 +143,6 @@
   },
   "dependencies": {
     "@google/genai": "^3.3.0",
-    "@hookform/resolvers": "^7.0.6",
     "@huggingface/transformers": "^4.3.2",
     "@node-rs/argon2": "^2.2.2",
     "@tailwindcss/postcss": "^4.3.5",
@@ -157,7 +158,6 @@
     "@types/pngjs": "^6.0.5",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
-    "@types/supertest": "^7.2.1",
     "@types/ws": "^8.18.2",
     "bcryptjs": "^3.0.3",
     "compression": "^1.8.2",
@@ -165,8 +165,6 @@
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",
     "electron-updater": "^6.8.11",
-    "eslint": "^10.15.0",
-    "eslint-config-next": "^16.4.6",
     "express": "^4.19.2",
     "express-rate-limit": "^8.7.4",
     "firebase": "^13.4.0",
@@ -181,16 +179,12 @@
     "razorpay": "^2.9.8",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-hook-form": "^7.92.0",
-    "react-icons": "^5.7.0",
     "recharts": "^3.11.2",
     "sherpa-onnx-node": "^2.0.3",
-    "supertest": "^7.3.2",
     "tailwindcss": "^4.3.5",
     "tesseract.js": "^7.0.0",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.0",
     "ws": "^8.23.0",
     "zod": "^4.6.7"
   }

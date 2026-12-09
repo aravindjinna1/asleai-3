@@ -14,7 +14,7 @@ import {
   Loader2,
   ShieldCheck
 } from "lucide-react";
-import { FcGoogle } from "react-icons/fc";
+import { FcGoogle } from "./BrandSvgIcons";
 import type { PublicUser } from "@/shared/types";
 import {
   REMEMBER_EMAIL_KEY,

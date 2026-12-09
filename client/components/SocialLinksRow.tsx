@@ -7,7 +7,7 @@ import {
   FaLinkedinIn,
   FaXTwitter,
   FaYoutube
-} from "react-icons/fa6";
+} from "./BrandSvgIcons";
 
 interface SocialLinkItem {
   id: string;

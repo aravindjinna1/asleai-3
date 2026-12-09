@@ -1,8 +1,14 @@
 "use client";
 
 import { useId } from "react";
-import { FcGoogle } from "react-icons/fc";
-import { SiApple, SiMeta, SiNvidia, SiPerplexity, SiStripe } from "react-icons/si";
+import {
+  FcGoogle,
+  SiApple,
+  SiMeta,
+  SiNvidia,
+  SiPerplexity,
+  SiStripe
+} from "../BrandSvgIcons";
 import {
   getCompanyLogoMeta,
   resolveCompanyLogoKey,
