@@ -130,7 +130,7 @@ export function isDefaultInterviewTemplate(value?: string | null): boolean {
 type TermReplacement = [RegExp, string | ((match: string) => string)];
 
 const TECH_TERM_REPLACEMENTS: TermReplacement[] = [
-  [/\b(?:no\s+js|no\.?\s*js|node\s+js|node\s+dot\s+js)\b/gi, "Node.js"],
+  [/\b(?:no\s+js|no\.?\s*js|no\s+jason|no\s+jas|nogeas|nodjs|node\s+gs|node\s+js|node\s+dot\s+js)\b/gi, "Node.js"],
   [/\b(?:react\s+js|react\.js)\b/gi, "React.js"],
   [/\b(?:next\s+js|next\.js)\b/gi, "Next.js"],
   [/\b(?:express\s+js|express\.js)\b/gi, "Express.js"],
@@ -154,10 +154,19 @@ const TECH_TERM_REPLACEMENTS: TermReplacement[] = [
   [/\bo\s+auth\b/gi, "OAuth"],
   [/\bm\s+e\s+r\s+n\b/gi, "MERN"],
   [/\b(?:ci\s+cd|c\s+i\s+c\s+d)\b/gi, "CI/CD"],
-  [/\b(?:red\s+is|redis)\b/gi, "Redis"],
+  [/\b(?:red\s+is|redis|reddest(?=\s+(?:pub|cache|cluster|stream|queue)))\b/gi, "Redis"],
   [/\bcube\s+control\b/gi, "kubectl"],
-  [/\b(?:kube\s+netes|cube\s+ernetes|coober\s+nettes)\b/gi, "Kubernetes"],
-  [/\bdocker\s+compose\b/gi, "Docker Compose"]
+  [/\b(?:kube\s+netes|cube\s+ernetes|coober\s+nettes|coopernatis|coopernetties|cooperneties|cubernities|cubanetes)\b/gi, "Kubernetes"],
+  [/\bdocker\s+compose\b/gi, "Docker Compose"],
+  [/\b(?:micro\s+services|macroservices|macro\s+services|might\s+grow\s+services)\b/gi, "microservices"],
+  [/\b(?:micro\s+service|macroservice|might\s+grow\s+service)\b/gi, "microservice"],
+  [/\breact\s+fibre\b/gi, "React Fiber"],
+  [/\bfibre\s+architecture\b/gi, "Fiber Architecture"],
+  [/\bdynamic\s+programing\b/gi, "dynamic programming"],
+  [/\b(?:movementam|moment\s+am|momentam)\b/gi, "momentum"],
+  [/\bdehidration\b/gi, "dehydration"],
+  [/\breconcilation\b/gi, "reconciliation"],
+  [/\bmemoisation\b/gi, "memoization"]
 ];
 
 export function cleanInterviewTranscript(rawText: string): string {

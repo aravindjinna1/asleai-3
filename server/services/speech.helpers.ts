@@ -221,9 +221,37 @@ export interface ResilientFetchOptions {
   maxRetriesPerHost?: number;
   baseDelayMs?: number;
   timeoutMs?: number;
+  readBodyInsideRetry?: boolean;
   env?: Record<string, string | undefined>;
   preferMirrorFirst?: boolean;
   onMirrorUsed?: (mirrorUrl: string, primaryUrl: string) => void;
+}
+
+function hasRangeHeader(input: RequestInfo | URL, init?: RequestInit): boolean {
+  try {
+    if (init?.headers) {
+      const h = new Headers(init.headers);
+      if (h.has("range")) return true;
+    }
+    if (input instanceof Request && input.headers.has("range")) {
+      return true;
+    }
+  } catch {}
+  return false;
+}
+
+function getRequestMethod(input: RequestInfo | URL, init?: RequestInit): string {
+  if (init?.method) return init.method.toUpperCase();
+  if (input instanceof Request && input.method) return input.method.toUpperCase();
+  return "GET";
+}
+
+function cloneDecodedHeaders(headers: Headers): Headers {
+  const clean = new Headers(headers);
+  clean.delete("content-encoding");
+  clean.delete("content-length");
+  clean.delete("transfer-encoding");
+  return clean;
 }
 
 export async function resilientFetchWithMirrors(
@@ -236,6 +264,10 @@ export async function resilientFetchWithMirrors(
   const maxRetriesPerHost = opts.maxRetriesPerHost ?? 2;
   const baseDelayMs = opts.baseDelayMs ?? 300;
   const timeoutMs = opts.timeoutMs ?? 25000;
+  const shouldBufferBody =
+    Boolean(opts.readBodyInsideRetry) &&
+    getRequestMethod(input, init) === "GET" &&
+    !hasRangeHeader(input, init);
 
   const primaryUrl = getRequestUrlString(input);
   const candidates = buildHuggingFaceCandidateUrls(primaryUrl, {
@@ -290,6 +322,19 @@ export async function resilientFetchWithMirrors(
         // Return successful responses as well as non-retryable client responses (e.g. 404, 401)
         // immediately, because @huggingface/transformers checks 404 on optional model files.
         if (response.ok || !isRetryableHttpStatus(response.status)) {
+          if (shouldBufferBody && response.ok) {
+            // Drain body inside the retry/mirror guard so mid-stream socket drops on large ONNX
+            // downloads (e.g. HuggingFace -> Xet/LFS CDN resets) automatically retry & fail over.
+            const ab = await response.arrayBuffer();
+            if (hostIdx > 0) {
+              opts.onMirrorUsed?.(candidateUrl, primaryUrl);
+            }
+            return new Response(ab, {
+              status: response.status,
+              statusText: response.statusText,
+              headers: cloneDecodedHeaders(response.headers)
+            });
+          }
           if (hostIdx > 0 && response.ok) {
             opts.onMirrorUsed?.(candidateUrl, primaryUrl);
           }
@@ -327,6 +372,41 @@ export async function resilientFetchWithMirrors(
     return lastBadResponse;
   }
   throw lastError instanceof Error ? lastError : new Error(String(lastError || "fetch failed"));
+}
+
+/**
+ * Removes DC offset and sub-80Hz low-frequency room hum / mic rumble using a
+ * lightweight single-pole IIR high-pass filter so ASR encoders receive crisp vocal formants.
+ */
+export function removeDcAndHighPass(
+  samples: Float32Array,
+  sampleRate = 16000,
+  cutoffHz = 80
+): Float32Array {
+  const n = samples.length;
+  if (n === 0) return samples;
+  let mean = 0;
+  for (let i = 0; i < n; i++) {
+    mean += samples[i];
+  }
+  mean /= n;
+
+  const rc = 1 / (2 * Math.PI * cutoffHz);
+  const dt = 1 / sampleRate;
+  const alpha = rc / (rc + dt);
+
+  const out = new Float32Array(n);
+  let prevX = samples[0] - mean;
+  let prevY = 0;
+  out[0] = 0;
+  for (let i = 1; i < n; i++) {
+    const x = samples[i] - mean;
+    const y = alpha * (prevY + x - prevX);
+    out[i] = y;
+    prevY = y;
+    prevX = x;
+  }
+  return out;
 }
 
 /**

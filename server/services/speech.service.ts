@@ -17,6 +17,7 @@ import {
   isNativeBindingLoadError,
   migrateLegacySpeechCacheIfNeeded,
   prependDirToPathEnv,
+  removeDcAndHighPass,
   resilientFetchWithMirrors,
   resolvePersistentSpeechCacheDir
 } from "./speech.helpers";
@@ -103,6 +104,14 @@ interface TextStreamerLike {
   end?: () => void;
 }
 
+type AsrPipelineDtype =
+  | "q8"
+  | "fp32"
+  | {
+      encoder_model: "fp32" | "q8";
+      decoder_model_merged: "fp32" | "q8";
+    };
+
 type AsrPipelineFn = ((
   audio: Float32Array,
   options?: {
@@ -110,6 +119,8 @@ type AsrPipelineFn = ((
     return_timestamps?: boolean;
     chunk_length_s?: number;
     stride_length_s?: number;
+    repetition_penalty?: number;
+    no_repeat_ngram_size?: number;
     streamer?: TextStreamerLike;
   }
 ) => Promise<{ text?: string } | null>) & {
@@ -190,6 +201,8 @@ const SILENCE_HALLUCINATIONS = new Set([
   "[applause]",
   "..."
 ]);
+
+const ZIPFORMER_END_TAIL_PAD = new Float32Array(5120); // 320ms silence flush for chunk-16 encoder lookahead
 
 function ensureDir(dir: string): void {
   try {
@@ -284,7 +297,9 @@ function configureTransformersEnv(tf: typeof import("@huggingface/transformers")
   tf.env.fetch = (input: RequestInfo | URL, init?: RequestInit) =>
     resilientFetchWithMirrors(input, init, {
       preferMirrorFirst: preferHfMirror,
-      timeoutMs: 25000,
+      maxRetriesPerHost: 2,
+      timeoutMs: 90_000,
+      readBodyInsideRetry: true,
       onMirrorUsed: markMirrorPreferred
     });
 }
@@ -322,7 +337,8 @@ async function ensureFileDownloaded(url: string, destPath: string): Promise<void
   const tmpPath = `${destPath}.tmp-${process.pid}-${Date.now()}`;
   const res = await resilientFetchWithMirrors(url, undefined, {
     preferMirrorFirst: preferHfMirror,
-    timeoutMs: 45000,
+    maxRetriesPerHost: 2,
+    timeoutMs: 90_000,
     onMirrorUsed: markMirrorPreferred
   });
   if (!res.ok || !res.body) {
@@ -382,10 +398,26 @@ async function loadSherpaOnnx(): Promise<{
   };
 }
 
-function hasModelFilesInCache(modelId: string): boolean {
+function hasModelFilesInCache(modelId: string, requiredOnnxSubstrings?: string[]): boolean {
   try {
     const modelDir = path.join(TRANSFORMERS_CACHE_DIR, ...modelId.split("/"));
-    return fs.existsSync(path.join(modelDir, "config.json")) && fs.existsSync(path.join(modelDir, "onnx"));
+    const onnxDir = path.join(modelDir, "onnx");
+    if (!fs.existsSync(path.join(modelDir, "config.json")) || !fs.existsSync(onnxDir)) {
+      return false;
+    }
+    const onnxFiles = fs.readdirSync(onnxDir).filter((name) => {
+      if (!name.endsWith(".onnx")) return false;
+      try {
+        return fs.statSync(path.join(onnxDir, name)).size > 100_000;
+      } catch {
+        return false;
+      }
+    });
+    if (onnxFiles.length === 0) return false;
+    if (requiredOnnxSubstrings && requiredOnnxSubstrings.length > 0) {
+      return requiredOnnxSubstrings.every((sub) => onnxFiles.some((f) => f.includes(sub)));
+    }
+    return true;
   } catch {
     return false;
   }
@@ -393,13 +425,15 @@ function hasModelFilesInCache(modelId: string): boolean {
 
 async function loadAsrPipelineWithOfflineRecovery(
   transformers: typeof import("@huggingface/transformers"),
-  modelId: string
+  modelId: string,
+  dtype: AsrPipelineDtype = "q8",
+  requiredOnnxSubstrings?: string[]
 ): Promise<AsrPipelineFn> {
-  // Fast zero-network path when weights are already cached on disk
-  if (hasModelFilesInCache(modelId)) {
+  // Fast zero-network path when valid weights are already cached on disk
+  if (hasModelFilesInCache(modelId, requiredOnnxSubstrings)) {
     try {
       return (await transformers.pipeline("automatic-speech-recognition", modelId, {
-        dtype: "q8",
+        dtype,
         local_files_only: true
       })) as unknown as AsrPipelineFn;
     } catch {
@@ -409,13 +443,13 @@ async function loadAsrPipelineWithOfflineRecovery(
 
   try {
     return (await transformers.pipeline("automatic-speech-recognition", modelId, {
-      dtype: "q8"
+      dtype
     })) as unknown as AsrPipelineFn;
   } catch (onlineErr) {
     // One last offline recovery attempt in case remote config check failed despite cached weights
     try {
       return (await transformers.pipeline("automatic-speech-recognition", modelId, {
-        dtype: "q8",
+        dtype,
         local_files_only: true
       })) as unknown as AsrPipelineFn;
     } catch {
@@ -459,7 +493,7 @@ async function getStreamingRecognizer(): Promise<OnlineRecognizerLike> {
             provider: "cpu",
             debug: 0
           },
-          decodingMethod: "greedy_search",
+          decodingMethod: "modified_beam_search",
           maxActivePaths: 4,
           enableEndpoint: 1,
           rule1MinTrailingSilence: 2.4,
@@ -497,18 +531,42 @@ export async function getAsrPipeline(): Promise<ActiveAsrPipeline> {
         configureTransformersEnv(transformers);
 
         try {
-          const fn = await loadAsrPipelineWithOfflineRecovery(transformers, MOONSHINE_MODEL);
+          // Prefer full-precision acoustic encoder + fast int8 decoder (~105ms/3s, higher accuracy)
+          const fn = await loadAsrPipelineWithOfflineRecovery(
+            transformers,
+            MOONSHINE_MODEL,
+            { encoder_model: "fp32", decoder_model_merged: "q8" },
+            ["encoder_model.onnx", "decoder_model_merged"]
+          );
           asrCooldownUntil = 0;
           lastAsrInitError = null;
           return { fn, engine: "local-moonshine", model: MOONSHINE_MODEL };
-        } catch (moonshineErr) {
-          logger.warn("Moonshine ASR init failed, falling back to Whisper Base", {
-            error: moonshineErr instanceof Error ? moonshineErr.message : String(moonshineErr)
-          });
-          const fn = await loadAsrPipelineWithOfflineRecovery(transformers, WHISPER_FALLBACK_MODEL);
-          asrCooldownUntil = 0;
-          lastAsrInitError = null;
-          return { fn, engine: "local-whisper", model: WHISPER_FALLBACK_MODEL };
+        } catch (mixedMoonshineErr) {
+          try {
+            // Fall back to lightweight Moonshine quantized weights (smaller download / already cached q8)
+            const fn = await loadAsrPipelineWithOfflineRecovery(
+              transformers,
+              MOONSHINE_MODEL,
+              "q8",
+              ["encoder_model_quantized.onnx", "decoder_model_merged"]
+            );
+            asrCooldownUntil = 0;
+            lastAsrInitError = null;
+            return { fn, engine: "local-moonshine", model: MOONSHINE_MODEL };
+          } catch (moonshineErr) {
+            logger.warn("Moonshine ASR init failed, falling back to Whisper Base", {
+              error:
+                moonshineErr instanceof Error
+                  ? moonshineErr.message
+                  : mixedMoonshineErr instanceof Error
+                    ? mixedMoonshineErr.message
+                    : String(moonshineErr)
+            });
+            const fn = await loadAsrPipelineWithOfflineRecovery(transformers, WHISPER_FALLBACK_MODEL, "q8");
+            asrCooldownUntil = 0;
+            lastAsrInitError = null;
+            return { fn, engine: "local-whisper", model: WHISPER_FALLBACK_MODEL };
+          }
         }
       } catch (whisperErr) {
         activePipelinePromise = null;
@@ -524,6 +582,7 @@ export async function getAsrPipeline(): Promise<ActiveAsrPipeline> {
 }
 
 export function warmUpLocalWhisper(): void {
+  const hasCloudSpeechKey = Boolean(process.env.GEMINI_API_KEY?.trim());
   Promise.allSettled([getStreamingRecognizer(), getAsrPipeline()]).then((results) => {
     const [streamingRes, asrRes] = results;
     if (streamingRes.status === "rejected") {
@@ -539,9 +598,15 @@ export function warmUpLocalWhisper(): void {
       }
     }
     if (asrRes.status === "rejected") {
-      logger.warn("Local speech warm-up deferred", {
-        error: asrRes.reason instanceof Error ? asrRes.reason.message : String(asrRes.reason)
-      });
+      if (hasCloudSpeechKey) {
+        logger.info("Local speech cache warm-up deferred; cloud Gemini 3.5 Transcribe fallback ready.", {
+          reason: asrRes.reason instanceof Error ? asrRes.reason.message : String(asrRes.reason)
+        });
+      } else {
+        logger.warn("Local speech warm-up deferred", {
+          error: asrRes.reason instanceof Error ? asrRes.reason.message : String(asrRes.reason)
+        });
+      }
     }
   });
 }
@@ -580,12 +645,18 @@ export async function createLocalStreamingSession(): Promise<LocalStreamingSessi
   const recognizer = await getStreamingRecognizer();
   let stream = recognizer.createStream();
   let inputFinishedCalled = false;
-  let runningPeak = 0.25;
+  let runningPeak = 0.22;
+  // Persistent single-pole HPF state across streaming chunks to remove DC bias & <80Hz hum
+  let hpfPrevX = 0;
+  let hpfPrevY = 0;
+  const hpfAlpha = 0.969;
 
   const replaceFreshStream = () => {
     stream = recognizer.createStream();
     inputFinishedCalled = false;
-    runningPeak = 0.25;
+    runningPeak = 0.22;
+    hpfPrevX = 0;
+    hpfPrevY = 0;
   };
 
   const decodeInt16Chunk = (pcmInt16Buffer: Buffer): Float32Array | null => {
@@ -595,9 +666,12 @@ export async function createLocalStreamingSession(): Promise<LocalStreamingSessi
     let chunkPeak = 0;
 
     for (let i = 0; i < n; i++) {
-      const s = pcmInt16Buffer.readInt16LE(i * 2) / 32768;
-      samples[i] = s;
-      const abs = Math.abs(s);
+      const x = pcmInt16Buffer.readInt16LE(i * 2) / 32768;
+      const y = hpfAlpha * (hpfPrevY + x - hpfPrevX);
+      hpfPrevX = x;
+      hpfPrevY = y;
+      samples[i] = y;
+      const abs = Math.abs(y);
       if (abs > chunkPeak) chunkPeak = abs;
     }
 
@@ -605,7 +679,7 @@ export async function createLocalStreamingSession(): Promise<LocalStreamingSessi
     if (chunkPeak > 0.008) {
       runningPeak = runningPeak * 0.85 + chunkPeak * 0.15;
     }
-    const gain = runningPeak > 0.01 && runningPeak < 0.22 ? Math.min(4.5, 0.22 / runningPeak) : 1;
+    const gain = runningPeak > 0.01 && runningPeak < 0.24 ? Math.min(4.5, 0.24 / runningPeak) : 1;
     if (gain > 1.05) {
       for (let i = 0; i < n; i++) {
         const scaled = samples[i] * gain;
@@ -642,6 +716,8 @@ export async function createLocalStreamingSession(): Promise<LocalStreamingSessi
       try {
         if (!inputFinishedCalled) {
           inputFinishedCalled = true;
+          // Feed 320ms trailing silence before inputFinished() so the last chunk flushes cleanly
+          stream.acceptWaveform({ sampleRate: 16000, samples: ZIPFORMER_END_TAIL_PAD });
           stream.inputFinished();
         }
         while (recognizer.isReady(stream)) {
@@ -673,23 +749,28 @@ export function preparePcmFloat32(pcmInt16Buffer: Buffer): {
 
   const sampleCount = Math.floor(pcmInt16Buffer.length / 2);
   const raw = new Float32Array(sampleCount);
+  for (let i = 0; i < sampleCount; i++) {
+    raw[i] = pcmInt16Buffer.readInt16LE(i * 2) / 32768;
+  }
+
+  // Strip DC bias & sub-80Hz room/mic rumble before VAD & feature extraction
+  const filtered = removeDcAndHighPass(raw, 16000, 80);
+
   let sumSq = 0;
   let peak = 0;
-
   for (let i = 0; i < sampleCount; i++) {
-    const s = pcmInt16Buffer.readInt16LE(i * 2) / 32768;
-    raw[i] = s;
+    const s = filtered[i];
     sumSq += s * s;
     const abs = Math.abs(s);
     if (abs > peak) peak = abs;
   }
 
   const rms = Math.sqrt(sumSq / sampleCount);
-  if (rms < 0.0022 && peak < 0.012) {
+  if (rms < 0.0018 && peak < 0.01) {
     return { float32: null, rms, peak };
   }
 
-  // Frame-level RMS scanning (20ms frames = 320 samples) prevents transient clicks from trimming quiet speech
+  // Frame-level RMS scanning (20ms frames = 320 samples) prevents clicks from cutting soft speech
   const frameLen = 320;
   const frameCount = Math.max(1, Math.floor(sampleCount / frameLen));
   const frameRms = new Float32Array(frameCount);
@@ -697,7 +778,7 @@ export function preparePcmFloat32(pcmInt16Buffer: Buffer): {
     const offset = f * frameLen;
     let fSq = 0;
     for (let j = 0; j < frameLen; j++) {
-      const v = raw[offset + j];
+      const v = filtered[offset + j];
       fSq += v * v;
     }
     frameRms[f] = Math.sqrt(fSq / frameLen);
@@ -705,7 +786,8 @@ export function preparePcmFloat32(pcmInt16Buffer: Buffer): {
 
   const sortedRms = Array.from(frameRms).sort((a, b) => a - b);
   const p90Rms = sortedRms[Math.min(sortedRms.length - 1, Math.floor(sortedRms.length * 0.9))] || rms;
-  const activeRmsThresh = Math.max(0.0024, p90Rms * 0.12);
+  // Gentler threshold (5% of p90) preserves trailing soft consonants (-s, -ed, -t) & quiet syllables
+  const activeRmsThresh = Math.max(0.0016, p90Rms * 0.05);
 
   let firstActiveFrame = 0;
   let lastActiveFrame = frameCount - 1;
@@ -716,28 +798,28 @@ export function preparePcmFloat32(pcmInt16Buffer: Buffer): {
     lastActiveFrame--;
   }
 
-  const padSamples = 2000; // 125ms generous onset/release padding for plosive consonants
+  const padSamples = 4000; // 250ms generous onset/release padding for initial & trailing phonemes
   const trimStart = Math.max(0, firstActiveFrame * frameLen - padSamples);
   const trimEnd = Math.min(sampleCount, (lastActiveFrame + 1) * frameLen + padSamples);
-  const sliced = raw.subarray(trimStart, trimEnd);
+  const sliced = filtered.subarray(trimStart, trimEnd);
 
   if (sliced.length < 2400) {
     return { float32: null, rms, peak };
   }
 
-  // Soft-limited RMS normalization boosts quiet earbuds/speakers cleanly without letting spikes ruin gain
+  // Dynamic-range normalization keyed to 90th-percentile frame energy so brief click spikes never suppress speech boost
   const normalized = new Float32Array(sliced.length);
-  const effectiveRms = Math.max(rms, p90Rms);
-  const gain = effectiveRms > 0.0025 && effectiveRms < 0.18 ? Math.min(7, 0.18 / effectiveRms) : 1;
+  const effectiveRms = p90Rms > 0.002 ? p90Rms : rms;
+  const gain = effectiveRms > 0.002 && effectiveRms < 0.18 ? Math.min(5.5, 0.18 / effectiveRms) : 1;
 
   for (let i = 0; i < sliced.length; i++) {
     const scaled = sliced[i] * gain;
     const abs = Math.abs(scaled);
-    if (abs <= 0.85) {
+    if (abs <= 0.9) {
       normalized[i] = scaled;
     } else {
       const sign = scaled < 0 ? -1 : 1;
-      normalized[i] = sign * (0.85 + 0.15 * Math.tanh((abs - 0.85) / 0.15));
+      normalized[i] = sign * (0.9 + 0.1 * Math.tanh((abs - 0.9) / 0.1));
     }
   }
 
@@ -832,6 +914,7 @@ function getGeminiSpeechClient(apiKey: string): GoogleGenAI {
       envGeminiSpeechApiKey = envKey;
       envGeminiSpeechAi = new GoogleGenAI({
         apiKey: envKey,
+        apiVersion: "v1beta",
         httpOptions: {
           headers: { "User-Agent": "aistudio-build" }
         }
@@ -842,10 +925,26 @@ function getGeminiSpeechClient(apiKey: string): GoogleGenAI {
 
   return new GoogleGenAI({
     apiKey,
+    apiVersion: "v1beta",
     httpOptions: {
       headers: { "User-Agent": "aistudio-build" }
     }
   });
+}
+
+function extractGeminiResponseText(response: {
+  candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+  text?: string;
+}): string {
+  const parts = response?.candidates?.[0]?.content?.parts;
+  if (Array.isArray(parts) && parts.length > 0) {
+    const joined = parts
+      .map((part) => (typeof part?.text === "string" ? part.text : ""))
+      .join("")
+      .trim();
+    if (joined) return joined;
+  }
+  return typeof response?.text === "string" ? response.text.trim() : "";
 }
 
 export async function transcribeWithGeminiFallback(
@@ -866,22 +965,34 @@ export async function transcribeWithGeminiFallback(
   const wavBuffer = wrapPcm16AsWav(trimmedPcm16, 16000);
   const ai = (options.clientFactory ?? getGeminiSpeechClient)(resolvedKey);
 
-  const response = await ai.models.generateContent({
-    model: "gemini-3.5-transcribe",
-    contents: {
-      parts: [
-        {
-          inlineData: {
-            mimeType: "audio/wav",
-            data: wavBuffer.toString("base64")
-          }
-        },
-        { text: "Transcribe this spoken audio accurately. Output only the spoken text." }
-      ]
+  const audioPart = {
+    inlineData: {
+      mimeType: "audio/wav",
+      data: wavBuffer.toString("base64")
     }
-  });
+  };
+  const promptPart = {
+    text: "Transcribe this spoken English interview audio accurately. Output only the spoken words; if there is no speech, output empty text."
+  };
 
-  const text = cleanTranscriptText(response.text || "", options.rms ?? 1);
+  let rawText = "";
+  try {
+    const response = await ai.models.generateContent({
+      model: "gemini-3.5-transcribe",
+      contents: { parts: [audioPart, promptPart] }
+    });
+    rawText = extractGeminiResponseText(response);
+  } catch (primaryErr) {
+    const response = await ai.models.generateContent({
+      model: "gemini-4-hydrogen",
+      contents: { parts: [audioPart, promptPart] }
+    }).catch(() => {
+      throw primaryErr;
+    });
+    rawText = extractGeminiResponseText(response);
+  }
+
+  const text = cleanTranscriptText(rawText, options.rms ?? 1);
   return { text, engine: "cloud-fallback" };
 }
 
@@ -934,8 +1045,13 @@ export async function transcribePcm16Streaming(
     const inferOptions: {
       chunk_length_s?: number;
       stride_length_s?: number;
+      repetition_penalty?: number;
+      no_repeat_ngram_size?: number;
       streamer?: TextStreamerLike;
-    } = {};
+    } = {
+      repetition_penalty: 1.15,
+      no_repeat_ngram_size: 4
+    };
 
     if (isLongBuffer) {
       inferOptions.chunk_length_s = 12;
@@ -954,7 +1070,24 @@ export async function transcribePcm16Streaming(
     if (options.signal?.aborted && !result) {
       return { ok: true, text: "", skippedSilence: true, durationMs: Date.now() - startMs };
     }
-    const text = cleanTranscriptText(result?.text || streamedRaw || "", rms);
+    let text = cleanTranscriptText(result?.text || streamedRaw || "", rms);
+    // Rescue quiet/accented clear speech only if local model produced empty output on finalized non-aborted utterance
+    if (!text && !options.onPartialText && !options.signal?.aborted && rms >= 0.015 && float32.length >= 16000 * 0.7) {
+      try {
+        const rescue = await transcribeWithGeminiFallback(float32, {
+          rms,
+          resolveGeminiApiKey: options.resolveFallbackGeminiApiKey
+        });
+        if (rescue.text) {
+          return {
+            ok: true,
+            text: rescue.text,
+            engine: rescue.engine,
+            durationMs: Date.now() - startMs
+          };
+        }
+      } catch {}
+    }
     return {
       ok: true,
       text,

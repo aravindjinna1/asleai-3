@@ -13,10 +13,10 @@ import { incrementUserUsageRepo } from "../db/profile.repo";
 import { getUserApiKeysRepo } from "../db/users.repo";
 import { logger } from "../utils/logger";
 
-const MAX_UTTERANCE_BYTES = 16000 * 2 * 9.5; // Hard ceiling ~9.5s if rolling not triggered earlier
+const MAX_UTTERANCE_BYTES = 16000 * 2 * 12; // Hard ceiling ~12s if rolling not triggered earlier
 const FIRST_INTERIM_MIN_BYTES = 16000 * 2 * 0.45; // Fallback pass trigger after 450ms speech
 const INTERIM_MIN_STEP_BYTES = 16000 * 2 * 0.35; // Fallback queued update every 350ms new audio
-const ROLLING_OVERLAP_BYTES = 16000 * 2 * 0.5; // Retain 500ms overlap on rolling window commits
+const ROLLING_OVERLAP_BYTES = 16000 * 2 * 0.9; // Retain 900ms overlap on rolling window commits
 
 export function createListenWebSocketHandler() {
   const wss = new WebSocketServer({ noServer: true });

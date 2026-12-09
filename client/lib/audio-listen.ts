@@ -14,12 +14,14 @@ import { requestDisplayMediaWithoutFocusSwitch } from "./display-capture";
 const TARGET_SAMPLE_RATE = 16000;
 const RING_BUFFER_SECONDS = 30;
 const RING_BUFFER_SAMPLES = TARGET_SAMPLE_RATE * RING_BUFFER_SECONDS;
-const SYSTEM_SPEECH_RMS_THRESHOLD = 0.0028;
-const MIC_SPEECH_RMS_THRESHOLD = 0.0042;
-const SILENCE_FLUSH_MS = 380;
-const MAX_LOCAL_UTTERANCE_MS = 4200;
+const SYSTEM_SPEECH_RMS_THRESHOLD = 0.0022;
+const MIC_SPEECH_RMS_THRESHOLD = 0.0032;
+const SPEECH_CONTINUE_FACTOR = 0.65;
+const SILENCE_FLUSH_MS = 560;
+const MAX_LOCAL_UTTERANCE_MS = 7500;
 const AUTO_SEND_SILENCE_MS = 1600;
 const MAX_WS_RECONNECT_ATTEMPTS = 3;
+const STOP_FLUSH_WAIT_MS = 1100;
 
 export type ListenAudioSource = "system" | "mic";
 export type ListenStatusTone = "info" | "success" | "warn" | "error";
@@ -68,6 +70,9 @@ export class AudioListenController {
   private autoSendTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private startSeq = 0;
+  private capturingAudio = false;
+  private stopPromise: Promise<void> | null = null;
+  private stoppedWaitResolver: (() => void) | null = null;
   private reconnectAttempts = 0;
   private httpFallbackMode = false;
   private fallbackUtteranceChunks: Int16Array[] = [];
@@ -272,6 +277,10 @@ export class AudioListenController {
       clearInterval(this.pingTimer);
       this.pingTimer = null;
     }
+    const resolveStopWait = this.stoppedWaitResolver;
+    this.stoppedWaitResolver = null;
+    resolveStopWait?.();
+
     const current = this.ws;
     this.ws = null;
     if (!current) return;
@@ -287,6 +296,44 @@ export class AudioListenController {
         current.close(1000, "Stopped");
       }
     } catch {}
+  }
+
+  private async gracefulStopWebSocket(maxWaitMs = STOP_FLUSH_WAIT_MS): Promise<void> {
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.pingTimer) {
+      clearInterval(this.pingTimer);
+      this.pingTimer = null;
+    }
+    const current = this.ws;
+    if (!current || current.readyState !== WebSocket.OPEN) {
+      this.closeCurrentWebSocket(false);
+      return;
+    }
+
+    await new Promise<void>((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (this.stoppedWaitResolver === done) {
+          this.stoppedWaitResolver = null;
+        }
+        resolve();
+      };
+      const timer = setTimeout(done, maxWaitMs);
+      this.stoppedWaitResolver = done;
+      try {
+        current.send(JSON.stringify({ type: "stop" }));
+      } catch {
+        done();
+      }
+    });
+
+    this.closeCurrentWebSocket(false);
   }
 
   private async ensureFreshAuthToken(): Promise<{ token: string; authenticated: boolean }> {
@@ -496,8 +543,17 @@ export class AudioListenController {
             this.hasSpokenSegment = true;
             this.callbacks.onInterimTranscript("", msg.seq);
             this.callbacks.onFinalTranscript(cleaned, msg.engine || this.engineLabel, msg.seq);
-            this.scheduleAutoSend();
+            if (this.capturingAudio && this.listening) {
+              this.scheduleAutoSend();
+            }
           }
+          return;
+        }
+
+        if (msg.type === "stopped") {
+          const resolveStopWait = this.stoppedWaitResolver;
+          this.stoppedWaitResolver = null;
+          resolveStopWait?.();
           return;
         }
 
@@ -560,6 +616,7 @@ export class AudioListenController {
   }
 
   private handlePcmFrame(samples: Int16Array, rms: number): void {
+    if (!this.capturingAudio) return;
     this.pushRingSamples(samples);
     if (this.callbacks.onAudioLevel) {
       this.callbacks.onAudioLevel(rms);
@@ -572,6 +629,9 @@ export class AudioListenController {
     const now = Date.now();
     const speechThreshold =
       this.activeSource === "mic" ? MIC_SPEECH_RMS_THRESHOLD : SYSTEM_SPEECH_RMS_THRESHOLD;
+    const activeThreshold = this.inSpeech
+      ? speechThreshold * SPEECH_CONTINUE_FACTOR
+      : speechThreshold;
 
     const pushChunk = (buf: Int16Array) => {
       if (this.httpFallbackMode) {
@@ -594,7 +654,7 @@ export class AudioListenController {
       }
     };
 
-    if (rms >= speechThreshold) {
+    if (rms >= activeThreshold) {
       if (this.autoSendTimer) {
         clearTimeout(this.autoSendTimer);
         this.autoSendTimer = null;
@@ -602,7 +662,7 @@ export class AudioListenController {
       if (!this.inSpeech) {
         this.inSpeech = true;
         this.utteranceStartedAt = now;
-        // Flush pre-roll frames first so syllable onset isn't clipped
+        // Flush 400ms pre-roll frames first so weak initial consonants aren't clipped
         for (const pre of this.preRollFrames) {
           pushChunk(pre);
         }
@@ -612,8 +672,8 @@ export class AudioListenController {
       pushChunk(samples);
 
       if (now - this.utteranceStartedAt >= MAX_LOCAL_UTTERANCE_MS) {
-        // Keep continuous speech active and advance timer cleanly for 500ms rolling overlap
-        this.utteranceStartedAt = now - 500;
+        // Keep continuous speech active and advance timer cleanly for 900ms rolling overlap
+        this.utteranceStartedAt = now - 900;
         endUtterance(true);
       }
     } else if (this.inSpeech) {
@@ -625,7 +685,7 @@ export class AudioListenController {
       }
     } else {
       this.preRollFrames.push(samples);
-      if (this.preRollFrames.length > 5) {
+      if (this.preRollFrames.length > 8) {
         this.preRollFrames.shift();
       }
     }
@@ -1027,6 +1087,7 @@ export class AudioListenController {
         this.legacyProcessor = processor;
       }
 
+      this.capturingAudio = true;
       this.listening = true;
       this.callbacks.onListeningChange(true);
     } catch (err) {
@@ -1036,31 +1097,25 @@ export class AudioListenController {
   }
 
   public async stop(): Promise<void> {
+    if (this.stopPromise) {
+      return this.stopPromise;
+    }
+    this.stopPromise = this.performStop().finally(() => {
+      this.stopPromise = null;
+    });
+    return this.stopPromise;
+  }
+
+  private async performStop(): Promise<void> {
     this.startSeq += 1;
     const wasListening = this.listening;
     const stoppedSource = this.activeSource;
 
-    if (this.httpFallbackMode && this.fallbackUtteranceSamples > 0) {
-      this.flushFallbackUtterance();
-    }
-
-    this.listening = false;
-    this.activeSource = null;
-    this.httpFallbackMode = false;
-    this.reconnectAttempts = 0;
-    this.inSpeech = false;
-    this.preRollFrames = [];
-    this.fallbackUtteranceChunks = [];
-    this.fallbackUtteranceSamples = 0;
-    this.callbacks.onListeningChange(false);
-    this.callbacks.onAudioSourceChange?.(null);
-
+    this.capturingAudio = false;
     if (this.autoSendTimer) {
       clearTimeout(this.autoSendTimer);
       this.autoSendTimer = null;
     }
-
-    this.closeCurrentWebSocket(true);
 
     if (this.workletNode) {
       try {
@@ -1103,6 +1158,30 @@ export class AudioListenController {
       }
       this.activeStream = null;
     }
+
+    if (this.httpFallbackMode) {
+      if (this.fallbackUtteranceSamples > 0) {
+        this.flushFallbackUtterance();
+      }
+      await this.fallbackQueue.catch(() => {});
+      this.closeCurrentWebSocket(false);
+    } else if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      // Allow server to return final Moonshine upgrade before closing WS
+      await this.gracefulStopWebSocket();
+    } else {
+      this.closeCurrentWebSocket(false);
+    }
+
+    this.listening = false;
+    this.activeSource = null;
+    this.httpFallbackMode = false;
+    this.reconnectAttempts = 0;
+    this.inSpeech = false;
+    this.preRollFrames = [];
+    this.fallbackUtteranceChunks = [];
+    this.fallbackUtteranceSamples = 0;
+    this.callbacks.onListeningChange(false);
+    this.callbacks.onAudioSourceChange?.(null);
 
     this.callbacks.onInterimTranscript("");
     if (wasListening) {

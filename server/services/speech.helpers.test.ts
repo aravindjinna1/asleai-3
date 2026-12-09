@@ -16,6 +16,7 @@ import {
   isRetryableSpeechFetchError,
   migrateLegacySpeechCacheIfNeeded,
   prependDirToPathEnv,
+  removeDcAndHighPass,
   resilientFetchWithMirrors,
   resolvePersistentSpeechCacheDir
 } from "./speech.helpers";
@@ -269,4 +270,70 @@ test("float32ToInt16PcmBuffer converts normalized samples accurately", () => {
   assert.equal(buf.readInt16LE(2), 0);
   assert.equal(buf.readInt16LE(4), 16384);
   assert.equal(buf.readInt16LE(6), 32767);
+});
+
+test("resilientFetchWithMirrors retries and fails over when reading large body throws fetch failed", async () => {
+  const visited: string[] = [];
+  const res = await resilientFetchWithMirrors(
+    "https://huggingface.co/onnx-community/moonshine-base-ONNX/resolve/main/onnx/encoder_model.onnx",
+    undefined,
+    {
+      fetchFn: (async (input) => {
+        const u = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        visited.push(u);
+        if (u.startsWith("https://huggingface.co")) {
+          // Simulate HTTP 200 OK header resolution followed by mid-stream socket drop during arrayBuffer()
+          return {
+            ok: true,
+            status: 200,
+            headers: new Headers({ "content-type": "application/octet-stream" }),
+            arrayBuffer: async () => {
+              throw new TypeError("fetch failed");
+            }
+          } as unknown as Response;
+        }
+        return new Response(new Uint8Array([1, 2, 3, 4]), {
+          status: 200,
+          headers: { "content-type": "application/octet-stream" }
+        });
+      }) as typeof fetch,
+      sleepFn: async () => {},
+      baseDelayMs: 5,
+      maxRetriesPerHost: 1,
+      readBodyInsideRetry: true,
+      env: {}
+    }
+  );
+  assert.equal(res.status, 200);
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  assert.deepEqual(Array.from(bytes), [1, 2, 3, 4]);
+  assert.deepEqual(visited, [
+    "https://huggingface.co/onnx-community/moonshine-base-ONNX/resolve/main/onnx/encoder_model.onnx",
+    "https://huggingface.co/onnx-community/moonshine-base-ONNX/resolve/main/onnx/encoder_model.onnx",
+    "https://hf-mirror.com/onnx-community/moonshine-base-ONNX/resolve/main/onnx/encoder_model.onnx"
+  ]);
+});
+
+test("removeDcAndHighPass eliminates DC bias and low-frequency hum while preserving speech frequencies", () => {
+  const sr = 16000;
+  const n = 4000;
+  const dirty = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    // 0.25 DC bias + 0.15 40Hz rumble + 0.2 600Hz speech harmonic
+    dirty[i] =
+      0.25 +
+      0.15 * Math.sin((2 * Math.PI * 40 * i) / sr) +
+      0.2 * Math.sin((2 * Math.PI * 600 * i) / sr);
+  }
+  const cleaned = removeDcAndHighPass(dirty, sr, 80);
+  let mean = 0;
+  for (let i = 0; i < n; i++) mean += cleaned[i];
+  mean /= n;
+  assert.ok(Math.abs(mean) < 0.01, `Expected near-zero DC mean, got ${mean}`);
+
+  // Pure 600Hz speech tail should retain strong energy (> 75% of input speech RMS)
+  let tailSumSq = 0;
+  for (let i = 2000; i < n; i++) tailSumSq += cleaned[i] * cleaned[i];
+  const tailRms = Math.sqrt(tailSumSq / (n - 2000));
+  assert.ok(tailRms > 0.11, `Expected 600Hz speech RMS preserved, got ${tailRms}`);
 });

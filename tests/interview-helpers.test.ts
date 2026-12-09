@@ -23,6 +23,15 @@ describe("shared/interview-helpers", () => {
     expect(cleanInterviewTranscript("what is cube ernetes and red is")).toBe(
       "what is Kubernetes and Redis"
     );
+    expect(cleanInterviewTranscript("we built nogeas macroservices in coopernatis")).toBe(
+      "we built Node.js microservices in Kubernetes"
+    );
+    expect(cleanInterviewTranscript("no jas might grow services in coopernetties with reddest pub sub")).toBe(
+      "Node.js microservices in Kubernetes with Redis pub sub"
+    );
+    expect(cleanInterviewTranscript("explain react fibre dehidration and movementam")).toBe(
+      "explain React Fiber dehydration and momentum"
+    );
   });
 
   it("returns answer style presets and defaults safely", () => {
