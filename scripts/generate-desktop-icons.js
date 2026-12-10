@@ -5,6 +5,7 @@ const { PNG } = require("pngjs");
 const ROOT_DIR = path.resolve(__dirname, "..");
 const SOURCE_LOGO_PATH = path.join(
   ROOT_DIR,
+  "client",
   "public",
   "assets",
   "aistudio",
@@ -176,7 +177,7 @@ function buildMultiSizeIco(pngBuffersBySize) {
 
 function main() {
   const buildDir = path.join(ROOT_DIR, "build");
-  const publicDir = path.join(ROOT_DIR, "public");
+  const publicDir = path.join(ROOT_DIR, "client", "public");
   fs.mkdirSync(buildDir, { recursive: true });
   fs.mkdirSync(publicDir, { recursive: true });
 
@@ -202,7 +203,7 @@ function main() {
   fs.writeFileSync(path.join(buildDir, "icon.ico"), icoBuffer);
 
   console.log(
-    "Generated build/icon.png (512x512), build/icon.ico (multi-size), and public/window-icon.png (256x256) from QuickRoundAI logo."
+    "Generated build/icon.png (512x512), build/icon.ico (multi-size), and client/public/window-icon.png (256x256) from QuickRoundAI logo."
   );
 }
 

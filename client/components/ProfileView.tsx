@@ -40,6 +40,7 @@ import {
 import type { AnswerStyleId, TemplateSettings } from "@/shared/types";
 import { formatCountdownClock } from "@/shared/usage-timer";
 import { authFetch, clearAuthStorage, fetchAuthMe } from "../lib/api-client";
+import { apiUrl } from "../lib/backend-url";
 import { BillingHistoryTable } from "./BillingHistoryTable";
 import { UsageAnalyticsCharts } from "./UsageAnalyticsCharts";
 
@@ -151,7 +152,7 @@ export function ProfileView() {
   }, [loadProfile]);
 
   async function handleLogout() {
-    await fetch("/api/auth/logout", { method: "POST", credentials: "include" }).catch(() => {});
+    await fetch(apiUrl("/api/auth/logout"), { method: "POST", credentials: "include" }).catch(() => {});
     clearAuthStorage();
     queryClient.setQueryData(["auth-me"], { authenticated: false, user: null });
     queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== "auth-me" });

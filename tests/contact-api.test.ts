@@ -6,7 +6,7 @@ import {
   connectToDatabase,
   getCollections
 } from "../server/db/client";
-import { createContactSchema } from "../shared/schemas";
+import { createContactSchema } from "../client/shared/schemas";
 
 const app = createApiApp();
 const testEmail = `contact_test_${Date.now()}_${Math.random()

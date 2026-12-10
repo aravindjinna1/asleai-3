@@ -1,15 +1,15 @@
 import type { Request, Response } from "express";
-import { PROVIDER_CATALOG } from "../../shared/providers";
-import type { ProviderId } from "../../shared/types";
+import { PROVIDER_CATALOG } from "../shared/providers";
+import type { ProviderId } from "../shared/types";
 import {
   buildHomeAssistantIdentityReply,
   buildHomeAssistantPrompt,
   isHomeAssistantIdentityQuestion,
   sanitizeHomeAssistantText,
   type HomeAssistantMessageInput
-} from "../../shared/assistant-knowledge";
-import { buildPromptSetupSnapshot } from "../../shared/interview-helpers";
-import { resolveBridgeSessionKey } from "../../shared/bridge-warmup";
+} from "../shared/assistant-knowledge";
+import { buildPromptSetupSnapshot } from "../shared/interview-helpers";
+import { resolveBridgeSessionKey } from "../shared/bridge-warmup";
 import {
   BridgeGateError,
   executeBrowserBridgeTurn,

@@ -1,4 +1,5 @@
 import type { PublicUser } from "@/shared/types";
+import { apiUrl } from "./backend-url";
 
 export const TOKEN_KEY = "ai_bridge_auth_token";
 export const REMEMBER_EMAIL_KEY = "ai_bridge_remember_email";
@@ -69,7 +70,7 @@ async function tryRefreshAccessToken(): Promise<{ token: string; user: PublicUse
   if (refreshInFlight) return refreshInFlight;
   refreshInFlight = (async () => {
     try {
-      const res = await fetch("/api/auth/refresh", {
+      const res = await fetch(apiUrl("/api/auth/refresh"), {
         method: "POST",
         credentials: "include"
       });
@@ -118,6 +119,7 @@ export async function fetchAuthMe(): Promise<{
 }
 
 export async function authFetch(url: string, options: RequestInit = {}): Promise<Response> {
+  const targetUrl = apiUrl(url);
   const buildHeaders = (overrideToken?: string | null) => {
     const headers = new Headers(options.headers || {});
     const token = overrideToken ?? getAuthToken();
@@ -127,7 +129,7 @@ export async function authFetch(url: string, options: RequestInit = {}): Promise
     return headers;
   };
 
-  let response = await fetch(url, {
+  let response = await fetch(targetUrl, {
     ...options,
     headers: buildHeaders(),
     credentials: "include"
@@ -142,7 +144,7 @@ export async function authFetch(url: string, options: RequestInit = {}): Promise
   ) {
     const refreshed = await tryRefreshAccessToken();
     if (refreshed?.token) {
-      response = await fetch(url, {
+      response = await fetch(targetUrl, {
         ...options,
         headers: buildHeaders(refreshed.token),
         credentials: "include"

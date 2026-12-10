@@ -27,14 +27,14 @@ import {
   buildUsageActivityMix,
   toUtcDateKey,
   type RawDailyUsageBucket
-} from "../../shared/analytics";
+} from "../shared/analytics";
 import {
   computeSubscriptionWindow,
   computeUsageProgress,
   type UserProfileDashboardPayload
-} from "../../shared/profile";
-import type { ApiKeysMap } from "../../shared/types";
-import type { SubscriptionRecordItem } from "../../shared/admin";
+} from "../shared/profile";
+import type { ApiKeysMap } from "../shared/types";
+import type { SubscriptionRecordItem } from "../shared/admin";
 import { BadRequestError, NotFoundError } from "../utils/errors";
 
 export async function incrementUserUsageRepo(

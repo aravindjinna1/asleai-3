@@ -6,8 +6,8 @@ import {
   clampPricingMonths,
   ILLUSTRATIVE_USD_TO_INR_RATE,
   type BillingCycle
-} from "../../shared/pricing";
-import type { PaymentRecordItem, SubscriptionRecordItem } from "../../shared/admin";
+} from "../shared/pricing";
+import type { PaymentRecordItem, SubscriptionRecordItem } from "../shared/admin";
 import { getRazorpayCredentials, getRazorpayCredentialsWithMeta } from "../config/env";
 import { getCollections } from "../db/client";
 import {

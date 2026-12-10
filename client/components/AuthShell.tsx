@@ -24,6 +24,7 @@ import {
   safeStorageSet,
   storeAuthToken
 } from "../lib/api-client";
+import { apiUrl } from "../lib/backend-url";
 import {
   formatFirebaseGoogleError,
   preloadFirebaseGoogleAuth,
@@ -165,7 +166,7 @@ export function AuthShell({ initialMode = "login", initialToken = "" }: AuthShel
     }
     let active = true;
     setTokenValidState("checking");
-    fetch(`/api/auth/verify-reset-token?token=${encodeURIComponent(tok)}`)
+    fetch(apiUrl(`/api/auth/verify-reset-token?token=${encodeURIComponent(tok)}`))
       .then((res) => res.json())
       .then((data: { valid?: boolean; error?: string }) => {
         if (!active) return;
@@ -252,7 +253,7 @@ export function AuthShell({ initialMode = "login", initialToken = "" }: AuthShel
     });
     queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== "auth-me" });
     if (typeof window !== "undefined") {
-      void fetch("/api/bridge/prewarm", {
+      void fetch(apiUrl("/api/bridge/prewarm"), {
         method: "POST",
         keepalive: true,
         credentials: "include",
@@ -278,7 +279,7 @@ export function AuthShell({ initialMode = "login", initialToken = "" }: AuthShel
 
     try {
       const { idToken, email } = await signInWithGooglePopup();
-      const res = await fetch("/api/auth/google", {
+      const res = await fetch(apiUrl("/api/auth/google"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -329,7 +330,7 @@ export function AuthShell({ initialMode = "login", initialToken = "" }: AuthShel
     setIsSubmitting(true);
 
     try {
-      const res = await fetch("/api/auth/login", {
+      const res = await fetch(apiUrl("/api/auth/login"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -388,7 +389,7 @@ export function AuthShell({ initialMode = "login", initialToken = "" }: AuthShel
     setIsSubmitting(true);
 
     try {
-      const res = await fetch("/api/auth/register", {
+      const res = await fetch(apiUrl("/api/auth/register"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -429,7 +430,7 @@ export function AuthShell({ initialMode = "login", initialToken = "" }: AuthShel
     setIsSubmitting(true);
 
     try {
-      const res = await fetch("/api/auth/forgot-password", {
+      const res = await fetch(apiUrl("/api/auth/forgot-password"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email })
@@ -528,7 +529,7 @@ export function AuthShell({ initialMode = "login", initialToken = "" }: AuthShel
     setIsSubmitting(true);
 
     try {
-      const res = await fetch("/api/auth/reset-password", {
+      const res = await fetch(apiUrl("/api/auth/reset-password"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ token, password, confirmPassword })

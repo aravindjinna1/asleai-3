@@ -34,6 +34,7 @@ import type {
 import { isStrictAdminEmail } from "@/shared/admin";
 import type { UsageTimerState } from "@/shared/usage-timer";
 import { authFetch, clearAuthStorage, fetchAuthMe, getAuthToken } from "../lib/api-client";
+import { apiUrl } from "../lib/backend-url";
 import { useLiveStorefront } from "../lib/use-live-pricing";
 import {
   AudioListenController,
@@ -351,7 +352,7 @@ export function WorkspaceShell() {
       if (keepalive) {
         pendingDeltaRef.current = 0;
         const token = getAuthToken();
-        void fetch("/api/usage-timer/tick", {
+        void fetch(apiUrl("/api/usage-timer/tick"), {
           method: "POST",
           keepalive: true,
           credentials: "include",
@@ -1883,7 +1884,7 @@ export function WorkspaceShell() {
     void window.aiBridgeDesktop?.setWorkspaceActive?.(false);
     void authFetch("/api/bridge/release", { method: "POST", keepalive: true }).catch(() => {});
     await queryClient.cancelQueries();
-    await fetch("/api/auth/logout", { method: "POST", credentials: "include" }).catch(() => {});
+    await fetch(apiUrl("/api/auth/logout"), { method: "POST", credentials: "include" }).catch(() => {});
     clearAuthStorage();
     queryClient.setQueryData(["auth-me"], { authenticated: false, user: null });
     queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== "auth-me" });

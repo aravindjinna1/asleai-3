@@ -1,16 +1,21 @@
+const fs = require("node:path");
 const path = require("node:path");
+const fsModule = require("node:fs");
 const { spawnSync } = require("node:child_process");
+const { syncSharedDirectories } = require("./sync-shared");
 
 const ROOT_DIR = path.resolve(__dirname, "..");
+const CLIENT_DIR = path.join(ROOT_DIR, "client");
+const SERVER_DIR = path.join(ROOT_DIR, "server");
 
 function resolveLocalBin(name) {
   const binName = process.platform === "win32" ? `${name}.cmd` : name;
   return path.join(ROOT_DIR, "node_modules", ".bin", binName);
 }
 
-function runStep(label, command, args, env) {
+function runStep(label, command, args, env, cwd = ROOT_DIR) {
   const result = spawnSync(command, args, {
-    cwd: ROOT_DIR,
+    cwd,
     env,
     stdio: "inherit",
     shell: process.platform === "win32"
@@ -29,23 +34,35 @@ function runStep(label, command, args, env) {
   }
 }
 
-const fs = require("node:fs");
+syncSharedDirectories();
 
 const buildEnv = {
   ...process.env,
   NODE_ENV: "production"
 };
 
-runStep("server TypeScript build", resolveLocalBin("tsc"), ["-p", "tsconfig.server.json"], buildEnv);
-runStep("Next.js production build", resolveLocalBin("next"), ["build"], buildEnv);
+runStep(
+  "server TypeScript build",
+  resolveLocalBin("tsc"),
+  ["-p", path.join(SERVER_DIR, "tsconfig.json")],
+  buildEnv,
+  SERVER_DIR
+);
+runStep(
+  "Next.js production build",
+  resolveLocalBin("next"),
+  ["build"],
+  buildEnv,
+  CLIENT_DIR
+);
 
 for (const pruneDir of [
-  path.join(ROOT_DIR, ".next", "cache"),
-  path.join(ROOT_DIR, ".next", "dev")
+  path.join(CLIENT_DIR, ".next", "cache"),
+  path.join(CLIENT_DIR, ".next", "dev")
 ]) {
   try {
-    if (fs.existsSync(pruneDir)) {
-      fs.rmSync(pruneDir, { recursive: true, force: true });
+    if (fsModule.existsSync(pruneDir)) {
+      fsModule.rmSync(pruneDir, { recursive: true, force: true });
     }
   } catch {
     // Non-fatal cleanup

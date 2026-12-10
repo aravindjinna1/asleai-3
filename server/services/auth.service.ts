@@ -17,14 +17,14 @@ import {
 } from "../db/users.repo";
 import { verifyFirebaseIdToken } from "./firebase-auth.service";
 import { getProductConfigRepo } from "../db/admin.repo";
-import { isStrictAdminEmail } from "../../shared/admin";
+import { isStrictAdminEmail } from "../shared/admin";
 import {
   BadRequestError,
   ConflictError,
   ForbiddenError,
   UnauthorizedError
 } from "../utils/errors";
-import type { PublicUser } from "../../shared/types";
+import type { PublicUser } from "../shared/types";
 
 const RESET_EXPIRY_MINUTES = 30;
 const REFRESH_EXPIRY_DAYS_DEFAULT = 7;

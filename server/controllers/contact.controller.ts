@@ -4,7 +4,7 @@ import {
   extractTokenFromRequest,
   verifyAccessTokenPayload
 } from "../middleware/auth.middleware";
-import type { ContactCategory, ContactPriority } from "../../shared/types";
+import type { ContactCategory, ContactPriority } from "../shared/types";
 
 export async function createContactController(req: Request, res: Response): Promise<void> {
   const token = extractTokenFromRequest(req);

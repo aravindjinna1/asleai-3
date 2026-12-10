@@ -5,7 +5,7 @@ import {
   validateCouponController
 } from "../controllers/pricing.controller";
 import { validateBody } from "../middleware/validate.middleware";
-import { validateCouponSchema } from "../../shared/schemas";
+import { validateCouponSchema } from "../shared/schemas";
 import { asyncHandler } from "../utils/errors";
 
 export const pricingRouter = Router();

@@ -7,7 +7,7 @@ import { closeDatabase, connectToDatabase, getCollections } from "../server/db/c
 import { ensurePricingCardsSeeded, getProductConfigRepo } from "../server/db/admin.repo";
 import { findUserByEmail, insertUser } from "../server/db/users.repo";
 import { signAccessToken } from "../server/services/auth.service";
-import { SUPER_ADMIN_EMAIL } from "../shared/admin";
+import { SUPER_ADMIN_EMAIL } from "../client/shared/admin";
 
 const app = createApiApp();
 const customerEmail = `vitest_cust_${Date.now()}_${Math.random().toString(36).slice(2, 6)}@example.com`;

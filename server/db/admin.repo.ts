@@ -6,7 +6,7 @@ import {
   resolvePlanYearlyInr,
   resolvePlanYearlyUsd,
   type PricingPlan
-} from "../../shared/pricing";
+} from "../shared/pricing";
 import {
   compareSemver,
   isStrictAdminEmail,
@@ -25,13 +25,13 @@ import {
   type SubscriptionRecordItem,
   type SubscriptionStatus,
   type WebhookLogItem
-} from "../../shared/admin";
+} from "../shared/admin";
 import {
   buildDailyUsageSeries,
   buildProviderUsagePoints,
   buildUsageActivityMix,
   type RawDailyUsageBucket
-} from "../../shared/analytics";
+} from "../shared/analytics";
 import { getDetailedChatAnalyticsRepo } from "./chats.repo";
 import { findUserByEmail, resolveEffectiveUserRole, type UserRecord } from "./users.repo";
 import { activatePaidPlanTimerRepo } from "./usage-timer.repo";

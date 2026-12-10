@@ -8,13 +8,21 @@ import { asyncHandler } from "../utils/errors";
 export const healthRouter = Router();
 
 let cachedPackageVersion = "1.0.0";
-try {
-  const pkg = JSON.parse(fs.readFileSync(path.join(process.cwd(), "package.json"), "utf8")) as {
-    version?: string;
-  };
-  if (pkg.version) cachedPackageVersion = pkg.version;
-} catch {
-  // Keep fallback version
+for (const pkgCandidate of [
+  path.join(process.cwd(), "package.json"),
+  path.join(process.cwd(), "..", "package.json")
+]) {
+  try {
+    if (fs.existsSync(pkgCandidate)) {
+      const pkg = JSON.parse(fs.readFileSync(pkgCandidate, "utf8")) as { version?: string };
+      if (pkg.version) {
+        cachedPackageVersion = pkg.version;
+        break;
+      }
+    }
+  } catch {
+    // Keep checking candidates
+  }
 }
 
 function getBuildFingerprint(): { buildId: string; version: string; fingerprint: string } {
@@ -24,13 +32,19 @@ function getBuildFingerprint(): { buildId: string; version: string; fingerprint:
     process.env.NEXT_BUILD_ID ||
     "";
   if (!buildId) {
-    try {
-      const buildIdPath = path.join(process.cwd(), ".next", "BUILD_ID");
-      if (fs.existsSync(buildIdPath)) {
-        buildId = fs.readFileSync(buildIdPath, "utf8").trim();
+    for (const buildIdPath of [
+      path.join(process.cwd(), "client", ".next", "BUILD_ID"),
+      path.join(process.cwd(), ".next", "BUILD_ID"),
+      path.join(process.cwd(), "..", "client", ".next", "BUILD_ID")
+    ]) {
+      try {
+        if (fs.existsSync(buildIdPath)) {
+          buildId = fs.readFileSync(buildIdPath, "utf8").trim();
+          if (buildId) break;
+        }
+      } catch {
+        // Ignore in dev mode
       }
-    } catch {
-      // Ignore in dev mode
     }
   }
   const resolvedBuild = buildId || `v-${cachedPackageVersion}`;

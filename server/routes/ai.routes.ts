@@ -20,7 +20,7 @@ import {
   ocrImageSchema,
   openProviderSchema,
   prewarmBridgeSchema
-} from "../../shared/schemas";
+} from "../shared/schemas";
 import { asyncHandler } from "../utils/errors";
 
 export const aiRouter = Router();

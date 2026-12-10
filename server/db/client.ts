@@ -3,7 +3,7 @@ import { getConfig } from "../config/env";
 import { DatabaseUnavailableError } from "../utils/errors";
 import { logger } from "../utils/logger";
 import { createResilientDbWrapper, formatShortDbError } from "./resilience";
-import type { DbStatusInfo } from "../../shared/types";
+import type { DbStatusInfo } from "../shared/types";
 
 let client: MongoClient | null = null;
 let dbInstance: DbLike | null = null;

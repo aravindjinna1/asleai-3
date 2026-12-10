@@ -5,7 +5,7 @@ import type {
   ContactCategory,
   ContactPriority,
   ContactTicketSummary
-} from "../../shared/types";
+} from "../shared/types";
 
 export interface CreateContactInput {
   userId?: string | null;

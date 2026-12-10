@@ -4,7 +4,7 @@ import {
   filterPlacementReviews,
   getCompanyMonogram,
   PLACEMENT_REVIEWS
-} from "../shared/placement-reviews";
+} from "../client/shared/placement-reviews";
 
 describe("placement-reviews dataset & helpers", () => {
   it("includes requested product and service/Big 4 consulting firms", () => {

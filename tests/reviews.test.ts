@@ -6,9 +6,9 @@ import { closeDatabase, connectToDatabase, getCollections } from "../server/db/c
 import { computeReviewInitials, deriveShortQuote } from "../server/db/reviews.repo";
 import { findUserByEmail, insertUser } from "../server/db/users.repo";
 import { signAccessToken } from "../server/services/auth.service";
-import { SUPER_ADMIN_EMAIL } from "../shared/admin";
-import { PLACEMENT_REVIEWS } from "../shared/placement-reviews";
-import { adminReviewStatusSchema, createReviewSchema } from "../shared/schemas";
+import { SUPER_ADMIN_EMAIL } from "../client/shared/admin";
+import { PLACEMENT_REVIEWS } from "../client/shared/placement-reviews";
+import { adminReviewStatusSchema, createReviewSchema } from "../client/shared/schemas";
 
 const app = createApiApp();
 const markerCompany = `VitestCorp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;

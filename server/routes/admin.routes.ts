@@ -51,7 +51,7 @@ import {
   adminUserStatusSchema,
   desktopReleaseSchema,
   desktopReleaseUpdateSchema
-} from "../../shared/schemas";
+} from "../shared/schemas";
 import { asyncHandler } from "../utils/errors";
 
 export const adminRouter = Router();

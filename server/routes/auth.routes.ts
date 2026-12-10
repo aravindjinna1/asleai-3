@@ -19,7 +19,7 @@ import {
   loginSchema,
   registerSchema,
   resetPasswordSchema
-} from "../../shared/schemas";
+} from "../shared/schemas";
 import { asyncHandler } from "../utils/errors";
 
 export const authRouter = Router();

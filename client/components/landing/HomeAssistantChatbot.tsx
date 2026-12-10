@@ -11,6 +11,7 @@ import {
   Send,
   X
 } from "lucide-react";
+import { apiUrl } from "../../lib/backend-url";
 
 interface AssistantChatMessage {
   id: string;
@@ -209,7 +210,7 @@ export function HomeAssistantChatbot() {
     prewarmInFlightRef.current = true;
     setBridgeReadyState("warming");
     try {
-      const res = await fetch("/api/assistant/prewarm", {
+      const res = await fetch(apiUrl("/api/assistant/prewarm"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sessionId: getAssistantSessionId() })
@@ -301,7 +302,7 @@ export function HomeAssistantChatbot() {
         text: m.text
       }));
 
-      const res = await fetch("/api/assistant/chat", {
+      const res = await fetch(apiUrl("/api/assistant/chat"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: ctrl.signal,

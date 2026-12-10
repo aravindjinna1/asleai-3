@@ -14,7 +14,7 @@ import {
   resumeFreeUsageTimer,
   resolveActiveTimerTier,
   syncTimerBucketWithSubscription
-} from "../shared/usage-timer";
+} from "../client/shared/usage-timer";
 
 describe("usage-timer pure state & persistence logic", () => {
   it("initializes new users with 30 minutes (1800s) free allowance, 3 pauses, and separate Pro/Premium buckets", () => {

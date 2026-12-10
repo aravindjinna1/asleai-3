@@ -2,6 +2,7 @@
 
 import { getApp, getApps, initializeApp, type FirebaseApp, type FirebaseOptions } from "firebase/app";
 import { getAuth, GoogleAuthProvider, signInWithPopup, type Auth } from "firebase/auth";
+import { apiUrl } from "./backend-url";
 
 export interface FirebaseConfigResponse {
   ok?: boolean;
@@ -26,7 +27,7 @@ export async function preloadFirebaseGoogleAuth(): Promise<boolean> {
   }
   if (cachedEnabled === false) return false;
   if (!configPromise) {
-    configPromise = fetch("/api/auth/firebase-config", {
+    configPromise = fetch(apiUrl("/api/auth/firebase-config"), {
       method: "GET",
       cache: "no-store"
     })

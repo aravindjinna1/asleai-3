@@ -9,6 +9,7 @@ import {
 import { StreamingBoxDownsampler } from "@/shared/listen-transcript";
 import type { ListenWsServerMessage, LocalSpeechEngineId } from "@/shared/types";
 import { authFetch, fetchAuthMe, getAuthToken } from "./api-client";
+import { wsUrl as resolveBackendWsUrl } from "./backend-url";
 import { requestDisplayMediaWithoutFocusSwitch } from "./display-capture";
 
 const TARGET_SAMPLE_RATE = 16000;
@@ -454,10 +455,9 @@ export class AudioListenController {
     this.closeCurrentWebSocket(false);
 
     return new Promise((resolve, reject) => {
-      const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
       const query = auth.token ? `?token=${encodeURIComponent(auth.token)}` : "";
-      const wsUrl = `${protocol}//${window.location.host}/ws/listen${query}`;
-      const ws = new WebSocket(wsUrl);
+      const targetWsUrl = resolveBackendWsUrl(`/ws/listen${query}`);
+      const ws = new WebSocket(targetWsUrl);
       ws.binaryType = "arraybuffer";
       this.ws = ws;
 

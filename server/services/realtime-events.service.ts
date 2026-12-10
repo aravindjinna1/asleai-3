@@ -1,6 +1,6 @@
 import type { Response } from "express";
-import type { PricingPlan } from "../../shared/pricing";
-import type { ProductConfigDoc } from "../../shared/admin";
+import type { PricingPlan } from "../shared/pricing";
+import type { ProductConfigDoc } from "../shared/admin";
 
 export interface PublicCouponSummary {
   code: string;

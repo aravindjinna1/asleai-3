@@ -2,8 +2,8 @@ import {
   calculateCouponDiscountInr,
   formatInr,
   formatUsd
-} from "../../shared/pricing";
-import type { PaymentRecordItem } from "../../shared/admin";
+} from "../shared/pricing";
+import type { PaymentRecordItem } from "../shared/admin";
 import {
   findActiveCouponByCodeRepo,
   getProductConfigRepo,

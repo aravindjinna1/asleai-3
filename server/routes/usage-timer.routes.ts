@@ -7,7 +7,7 @@ import {
 } from "../controllers/usage-timer.controller";
 import { requireAuth } from "../middleware/auth.middleware";
 import { validateBody } from "../middleware/validate.middleware";
-import { usageTimerPauseSchema, usageTimerTickSchema } from "../../shared/schemas";
+import { usageTimerPauseSchema, usageTimerTickSchema } from "../shared/schemas";
 import { asyncHandler } from "../utils/errors";
 
 export const usageTimerRouter = Router();

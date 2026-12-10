@@ -9,7 +9,7 @@ import {
 } from "../controllers/chats.controller";
 import { requireAuth } from "../middleware/auth.middleware";
 import { validateBody } from "../middleware/validate.middleware";
-import { createChatSchema, renameChatSchema } from "../../shared/schemas";
+import { createChatSchema, renameChatSchema } from "../shared/schemas";
 import { asyncHandler } from "../utils/errors";
 
 export const chatsRouter = Router();

@@ -32,6 +32,7 @@ import {
 } from "@/shared/pricing";
 import type { PaymentRecordItem, SubscriptionRecordItem } from "@/shared/admin";
 import { authFetch, fetchAuthMe } from "../lib/api-client";
+import { apiUrl } from "../lib/backend-url";
 import {
   ensureRazorpayScriptLoaded,
   resolvePublicRazorpayKey,
@@ -161,7 +162,7 @@ export function PricingSection() {
   useEffect(() => {
     if (!appliedCoupon || !previewPlan || !previewBreakdown) return;
     let cancelled = false;
-    fetch("/api/pricing/validate-coupon", {
+    fetch(apiUrl("/api/pricing/validate-coupon"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -196,7 +197,7 @@ export function PricingSection() {
     setCouponBusy(true);
     setCouponError(null);
     try {
-      const res = await fetch("/api/pricing/validate-coupon", {
+      const res = await fetch(apiUrl("/api/pricing/validate-coupon"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

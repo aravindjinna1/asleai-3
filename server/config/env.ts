@@ -6,7 +6,7 @@ import {
   resolveRazorpayCredentialsFromSources,
   type ResolvedRazorpayCredentials
 } from "../services/razorpay.helpers";
-import { shouldRunHeadlessBridge } from "../../shared/bridge-warmup";
+import { shouldRunHeadlessBridge } from "../shared/bridge-warmup";
 
 export interface FirebaseClientConfig {
   apiKey: string;
@@ -42,6 +42,7 @@ export interface AppConfig {
   aiBridgeProfileMode: string;
   aiBridgeHeadless: boolean;
   corsOrigin: string;
+  frontendUrl: string;
   firebase: FirebaseClientConfig;
   razorpay: RazorpayConfig;
 }
@@ -50,14 +51,17 @@ let cachedConfig: AppConfig | null = null;
 
 function readDotenvOverrides(): Record<string, string> {
   const merged: Record<string, string> = {};
-  for (const filename of [".env", ".env.local"]) {
-    try {
-      const envPath = path.join(process.cwd(), filename);
-      if (fs.existsSync(envPath)) {
-        Object.assign(merged, dotenv.parse(fs.readFileSync(envPath, "utf8")));
+  const searchDirs = [path.resolve(process.cwd(), ".."), process.cwd()];
+  for (const dir of searchDirs) {
+    for (const filename of [".env", ".env.local"]) {
+      try {
+        const envPath = path.join(dir, filename);
+        if (fs.existsSync(envPath)) {
+          Object.assign(merged, dotenv.parse(fs.readFileSync(envPath, "utf8")));
+        }
+      } catch {
+        // Ignore unreadable env file
       }
-    } catch {
-      // Ignore unreadable env file
     }
   }
   return merged;
@@ -139,6 +143,7 @@ export function getConfig(): AppConfig {
     aiBridgeProfileMode: (process.env.AI_BRIDGE_PROFILE_MODE || "persistent").trim().toLowerCase(),
     aiBridgeHeadless: getAiBridgeHeadless(),
     corsOrigin: process.env.CORS_ORIGIN?.trim() || "",
+    frontendUrl: process.env.FRONTEND_URL?.trim().replace(/\/+$/, "") || "",
     firebase: {
       apiKey: (
         process.env.FIREBASE_API_KEY ||

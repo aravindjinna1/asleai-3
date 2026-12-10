@@ -12,7 +12,7 @@ import {
   changeProfilePasswordSchema,
   updateProfileAccountSchema,
   updateProfileSubscriptionSchema
-} from "../../shared/schemas";
+} from "../shared/schemas";
 import { asyncHandler } from "../utils/errors";
 
 export const profileRouter = Router();

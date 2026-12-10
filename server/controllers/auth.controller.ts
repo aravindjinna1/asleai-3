@@ -10,7 +10,7 @@ import {
 import { getConfig, isFirebaseConfigured } from "../config/env";
 import { findUserById } from "../db/users.repo";
 import { getDbStatus } from "../db/client";
-import { isStrictAdminEmail } from "../../shared/admin";
+import { isStrictAdminEmail } from "../shared/admin";
 import {
   googleAuthService,
   loginUserService,
@@ -23,6 +23,23 @@ import {
 } from "../services/auth.service";
 
 function getAppOrigin(req: Request): string {
+  const cfg = getConfig();
+  if (cfg.frontendUrl) {
+    return cfg.frontendUrl;
+  }
+  const reqOrigin = typeof req.headers.origin === "string" ? req.headers.origin.trim() : "";
+  if (/^https?:\/\//i.test(reqOrigin)) {
+    return reqOrigin.replace(/\/+$/, "");
+  }
+  if (cfg.corsOrigin) {
+    const firstExactOrigin = cfg.corsOrigin
+      .split(",")
+      .map((s) => s.trim().replace(/\/+$/, ""))
+      .find((s) => /^https?:\/\//i.test(s) && !s.includes("*"));
+    if (firstExactOrigin) {
+      return firstExactOrigin;
+    }
+  }
   const rawProto = req.headers["x-forwarded-proto"];
   const protoVal = Array.isArray(rawProto) ? rawProto[0] : rawProto;
   const proto =

@@ -1,6 +1,6 @@
 import { ObjectId } from "mongodb";
 import { getCollections } from "./client";
-import type { ChatDetail, ChatMessage, ChatSummary } from "../../shared/types";
+import type { ChatDetail, ChatMessage, ChatSummary } from "../shared/types";
 
 export function deriveChatTitle(firstMessage: string): string {
   const clean = String(firstMessage || "")

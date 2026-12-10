@@ -8,7 +8,7 @@ import {
   transcribePcm16Streaming,
   type LocalStreamingSession
 } from "../services/speech.service";
-import type { ListenWsServerMessage } from "../../shared/types";
+import type { ListenWsServerMessage } from "../shared/types";
 import { incrementUserUsageRepo } from "../db/profile.repo";
 import { getUserApiKeysRepo } from "../db/users.repo";
 import { logger } from "../utils/logger";

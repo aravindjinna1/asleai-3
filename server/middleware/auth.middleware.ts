@@ -3,7 +3,7 @@ import jwt from "jsonwebtoken";
 import { ObjectId } from "mongodb";
 import { getConfig } from "../config/env";
 import { findUserRecordById } from "../db/users.repo";
-import { isStrictAdminEmail, SUPER_ADMIN_EMAIL } from "../../shared/admin";
+import { isStrictAdminEmail, SUPER_ADMIN_EMAIL } from "../shared/admin";
 import { ForbiddenError, UnauthorizedError } from "../utils/errors";
 
 export const ACCESS_COOKIE_NAME = "ai_bridge_token";

@@ -45,9 +45,9 @@ import {
   SUPER_ADMIN_EMAIL,
   type DesktopReleaseChannel,
   type SubscriptionStatus
-} from "../../shared/admin";
-import type { PricingPlan } from "../../shared/pricing";
-import type { CandidateReviewStatus } from "../../shared/types";
+} from "../shared/admin";
+import type { PricingPlan } from "../shared/pricing";
+import type { CandidateReviewStatus } from "../shared/types";
 
 export async function adminOverviewController(_req: Request, res: Response): Promise<void> {
   const overview = await getAdminOverviewRepo();

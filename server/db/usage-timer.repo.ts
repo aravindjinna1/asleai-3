@@ -1,6 +1,6 @@
 import { ObjectId } from "mongodb";
 import { getCollections } from "./client";
-import { PRICING_PLANS } from "../../shared/pricing";
+import { PRICING_PLANS } from "../shared/pricing";
 import {
   activatePaidPlanUsageTimer,
   applyTimerElapsed,
@@ -15,7 +15,7 @@ import {
   type SubscriptionTimerInput,
   type UsageTimerState,
   type UserUsageTimerDoc
-} from "../../shared/usage-timer";
+} from "../shared/usage-timer";
 import { AppError, BadRequestError, NotFoundError } from "../utils/errors";
 import type { UserRecord } from "./users.repo";
 

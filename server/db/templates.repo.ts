@@ -3,9 +3,9 @@ import { getCollections } from "./client";
 import {
   getAnswerStylePreset,
   isDefaultInterviewTemplate
-} from "../../shared/interview-helpers";
-import { normalizeBrowserId } from "../../shared/providers";
-import type { TemplateSettings } from "../../shared/types";
+} from "../shared/interview-helpers";
+import { normalizeBrowserId } from "../shared/providers";
+import type { TemplateSettings } from "../shared/types";
 
 export function normalizeTemplateSettings(doc: Record<string, unknown> = {}): TemplateSettings {
   const preset = getAnswerStylePreset(doc.answerStyle as string | undefined);

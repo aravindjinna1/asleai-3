@@ -1,5 +1,5 @@
 import { connectToDatabase, getDbStatus } from "../db/client";
-import type { DbStatusInfo } from "../../shared/types";
+import type { DbStatusInfo } from "../shared/types";
 
 export interface HealthReport {
   ok: boolean;

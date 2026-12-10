@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { CheckCircle2, Loader2, MessageSquarePlus, X } from "lucide-react";
 import type { HiringTrack } from "@/shared/placement-reviews";
+import { apiUrl } from "../../lib/backend-url";
 
 interface AddReviewModalProps {
   open: boolean;
@@ -91,7 +92,7 @@ export function AddReviewModal({ open, onClose }: AddReviewModalProps) {
 
     setSubmitting(true);
     try {
-      const res = await fetch("/api/reviews", {
+      const res = await fetch(apiUrl("/api/reviews"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",

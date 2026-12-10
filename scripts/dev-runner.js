@@ -182,7 +182,7 @@ async function main() {
       delete serverEnv.ELECTRON_RUN_AS_NODE;
       ownsServer = true;
       console.log(`Starting development server on port ${port}...`);
-      serverProcess = spawn(process.execPath, [tsxCli, "server.ts"], {
+      serverProcess = spawn(process.execPath, [tsxCli, "server/server.ts"], {
         cwd: ROOT_DIR,
         env: serverEnv,
         stdio: "inherit",

@@ -1,16 +1,16 @@
 import { ObjectId } from "mongodb";
 import { getCollections } from "./client";
-import type { ApiKeysMap, PublicUser } from "../../shared/types";
-import { API_KEY_PROVIDERS } from "../../shared/providers";
+import type { ApiKeysMap, PublicUser } from "../shared/types";
+import { API_KEY_PROVIDERS } from "../shared/providers";
 import {
   isStrictAdminEmail,
   type UserAccountRole,
   type UserAccountStatus
-} from "../../shared/admin";
+} from "../shared/admin";
 import {
   createDefaultUsageTimerDoc,
   type UserUsageTimerDoc
-} from "../../shared/usage-timer";
+} from "../shared/usage-timer";
 
 export interface UserRecord {
   _id: unknown;

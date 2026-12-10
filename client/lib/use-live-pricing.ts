@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ProductConfigDoc } from "@/shared/admin";
 import type { PricingPlan } from "@/shared/pricing";
+import { apiUrl } from "./backend-url";
 
 export interface PublicCouponSummary {
   code: string;
@@ -79,7 +80,7 @@ export function useLiveStorefront() {
 
   const fetchLatest = useCallback(async () => {
     try {
-      const res = await fetch("/api/pricing", {
+      const res = await fetch(apiUrl("/api/pricing"), {
         cache: "no-store",
         headers: { "Cache-Control": "no-cache" }
       });
@@ -120,7 +121,7 @@ export function useLiveStorefront() {
       if (source) {
         source.close();
       }
-      source = new EventSource("/api/pricing/stream");
+      source = new EventSource(apiUrl("/api/pricing/stream"));
 
       source.onopen = () => {
         if (!active) return;

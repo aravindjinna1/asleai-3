@@ -37,19 +37,74 @@ export function requestIdMiddleware(
   next();
 }
 
+export function normalizeOriginPattern(raw: string): string {
+  return String(raw || "")
+    .trim()
+    .replace(/\/+$/, "")
+    .toLowerCase();
+}
+
+export function parseAllowedCorsOrigins(
+  corsOrigin = "",
+  frontendUrl = ""
+): string[] | null {
+  const rawCombined = [corsOrigin, frontendUrl].filter(Boolean).join(",");
+  const list = rawCombined
+    .split(",")
+    .map(normalizeOriginPattern)
+    .filter(Boolean);
+  if (list.length === 0 || list.includes("*")) {
+    return null;
+  }
+  return Array.from(new Set(list));
+}
+
+export function isAllowedCorsOrigin(
+  origin: string | undefined,
+  allowedPatterns: string[] | null
+): boolean {
+  if (!origin || !allowedPatterns || allowedPatterns.length === 0) {
+    return true;
+  }
+  const normalizedOrigin = normalizeOriginPattern(origin);
+  if (!normalizedOrigin) return true;
+
+  for (const pattern of allowedPatterns) {
+    if (pattern === "*") return true;
+    if (pattern === normalizedOrigin) return true;
+
+    // Support wildcard subdomain entries such as "https://*.vercel.app"
+    if (pattern.includes("*.")) {
+      try {
+        const parsedOrigin = new URL(normalizedOrigin);
+        const [schemePart, hostPattern] = pattern.split("://");
+        if (
+          schemePart &&
+          hostPattern &&
+          parsedOrigin.protocol === `${schemePart}:` &&
+          hostPattern.startsWith("*.")
+        ) {
+          const suffix = hostPattern.slice(1); // ".vercel.app"
+          const host = parsedOrigin.hostname.toLowerCase();
+          if (host.endsWith(suffix) && host.length > suffix.length) {
+            return true;
+          }
+        }
+      } catch {
+        // Ignore malformed pattern or origin
+      }
+    }
+  }
+  return false;
+}
+
 export function createCorsMiddleware() {
   const cfg = getConfig();
-  const configuredOrigins = cfg.corsOrigin
-    ? cfg.corsOrigin.split(",").map((s) => s.trim()).filter(Boolean)
-    : null;
+  const configuredOrigins = parseAllowedCorsOrigins(cfg.corsOrigin, cfg.frontendUrl);
 
   return cors({
     origin: (origin, callback) => {
-      if (!origin || !configuredOrigins) {
-        callback(null, true);
-        return;
-      }
-      if (configuredOrigins.includes(origin)) {
+      if (isAllowedCorsOrigin(origin, configuredOrigins)) {
         callback(null, true);
         return;
       }

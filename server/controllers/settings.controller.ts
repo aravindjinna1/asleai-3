@@ -5,9 +5,9 @@ import {
   getUserTemplateSettingsRepo,
   saveUserTemplateSettingsRepo
 } from "../db/templates.repo";
-import { ANSWER_STYLES, DEFAULT_INTERVIEW_TEMPLATE } from "../../shared/interview-helpers";
+import { ANSWER_STYLES, DEFAULT_INTERVIEW_TEMPLATE } from "../shared/interview-helpers";
 import { getConfiguredBrowserDisplayName } from "../services/ai-providers.service";
-import type { ApiKeysMap } from "../../shared/types";
+import type { ApiKeysMap } from "../shared/types";
 
 const TEMPLATE_FIELD_KEYS = [
   "role",

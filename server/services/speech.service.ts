@@ -2,12 +2,12 @@ import { GoogleGenAI } from "@google/genai";
 import fs from "fs";
 import path from "path";
 import { pipeline as streamPipeline } from "stream/promises";
-import { cleanInterviewTranscript } from "../../shared/interview-helpers";
+import { cleanInterviewTranscript } from "../shared/interview-helpers";
 import {
   deduplicateRepeatedPhrases,
   formatLiveStreamingDraft
-} from "../../shared/listen-transcript";
-import type { LocalSpeechEngineId, SpeechEngineInfo } from "../../shared/types";
+} from "../shared/listen-transcript";
+import type { LocalSpeechEngineId, SpeechEngineInfo } from "../shared/types";
 import { logger } from "../utils/logger";
 import {
   findOnnxRuntimeNodeWinBinDir,
@@ -243,7 +243,14 @@ function tryLoadNativeOnnxRuntimeNode(): { ok: true } | { ok: false; error: unkn
 }
 
 async function loadTransformersWithWasmFallback(): Promise<typeof import("@huggingface/transformers")> {
-  const wasmDistDir = path.join(process.cwd(), "node_modules", "onnxruntime-web", "dist");
+  let wasmDistDir = path.join(process.cwd(), "node_modules", "onnxruntime-web", "dist");
+  try {
+    if (typeof require === "function") {
+      wasmDistDir = path.join(path.dirname(require.resolve("onnxruntime-web/package.json")), "dist");
+    }
+  } catch {
+    // Fall back to process.cwd()/node_modules/onnxruntime-web/dist
+  }
   const ortBundlePath = path.join(wasmDistDir, "ort.wasm.bundle.min.mjs");
   const wasmBinaryPath = path.join(wasmDistDir, "ort-wasm-simd-threaded.wasm");
   const { pathToFileURL } = await import("url");

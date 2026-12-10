@@ -1,5 +1,5 @@
 import type { Request, Response } from "express";
-import { PROVIDER_CATALOG, isValidProviderId, normalizeBrowserId } from "../../shared/providers";
+import { PROVIDER_CATALOG, isValidProviderId, normalizeBrowserId } from "../shared/providers";
 import {
   DEFAULT_ATTACHMENT_PROMPT,
   DIRECT_VISION_PROVIDERS,
@@ -14,9 +14,9 @@ import {
   sanitizeAssistantIdentityText,
   type NormalizedImageAttachment,
   type PromptSetupSnapshot
-} from "../../shared/interview-helpers";
-import { resolveBridgeSessionKey } from "../../shared/bridge-warmup";
-import type { BrowserId, ProviderId } from "../../shared/types";
+} from "../shared/interview-helpers";
+import { resolveBridgeSessionKey } from "../shared/bridge-warmup";
+import type { BrowserId, ProviderId } from "../shared/types";
 import { appendChatMessageRepo, getUserChatByIdRepo } from "../db/chats.repo";
 import { getUserTemplateSettingsRepo } from "../db/templates.repo";
 import { getUserApiKeysRepo } from "../db/users.repo";

@@ -5,8 +5,8 @@ import {
   buildHomeAssistantPrompt,
   isHomeAssistantIdentityQuestion,
   sanitizeHomeAssistantText
-} from "../shared/assistant-knowledge";
-import { homeAssistantChatSchema, homeAssistantPrewarmSchema } from "../shared/schemas";
+} from "../client/shared/assistant-knowledge";
+import { homeAssistantChatSchema, homeAssistantPrewarmSchema } from "../client/shared/schemas";
 
 const app = createApiApp();
 

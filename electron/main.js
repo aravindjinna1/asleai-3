@@ -92,7 +92,7 @@ const LOADING_HTML_PATH = path.join(__dirname, "assets", "loading.html");
 const OFFLINE_HTML_PATH = path.join(__dirname, "assets", "offline.html");
 const RESTORE_FLOATER_HTML_PATH = path.join(__dirname, "assets", "restore-floater.html");
 const RESTORE_FLOATER_PRELOAD_PATH = path.join(__dirname, "assets", "restore-floater-preload.js");
-const APP_ICON_PATH = path.join(ROOT_DIR, "public", "window-icon.png");
+const APP_ICON_PATH = path.join(ROOT_DIR, "client", "public", "window-icon.png");
 
 let serverProcess = null;
 let mainWin = null;
@@ -678,11 +678,11 @@ async function ensureServerRunning() {
     );
   }
 
-  const distEntry = path.join(ROOT_DIR, "dist", "server.js");
+  const distEntry = path.join(ROOT_DIR, "server", "dist", "server.js");
   const tsxEntry = path.join(ROOT_DIR, "node_modules", "tsx", "dist", "cli.mjs");
   const hasDist = fs.existsSync(distEntry);
   const entry = hasDist ? distEntry : tsxEntry;
-  const args = hasDist ? [entry] : [entry, "server.ts"];
+  const args = hasDist ? [entry] : [entry, "server/server.ts"];
   const env = { ...process.env };
   delete env.ELECTRON_RUN_AS_NODE;
   if (hasDist) env.NODE_ENV = "production";

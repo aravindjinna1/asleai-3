@@ -1,0 +1,125 @@
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  isAllowedCorsOrigin,
+  parseAllowedCorsOrigins
+} from "../server/middleware/security.middleware";
+import { apiUrl, normalizeBackendBaseUrl, wsUrl } from "../client/lib/backend-url";
+
+const ROOT_DIR = path.resolve(__dirname, "..");
+
+function collectSourceFiles(dir: string): string[] {
+  const results: string[] = [];
+  if (!fs.existsSync(dir)) return results;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === "node_modules" || entry.name === ".next" || entry.name === "dist") {
+      continue;
+    }
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...collectSourceFiles(full));
+    } else if (/\.(ts|tsx)$/.test(entry.name)) {
+      results.push(full);
+    }
+  }
+  return results;
+}
+
+describe("standalone Vercel client & Render server architecture", () => {
+  it("keeps client/shared and server/shared byte-identical", () => {
+    const clientShared = path.join(ROOT_DIR, "client", "shared");
+    const serverShared = path.join(ROOT_DIR, "server", "shared");
+
+    const clientFiles = fs.readdirSync(clientShared).sort();
+    const serverFiles = fs.readdirSync(serverShared).sort();
+    expect(serverFiles).toEqual(clientFiles);
+
+    for (const file of clientFiles) {
+      const a = fs.readFileSync(path.join(clientShared, file), "utf8");
+      const b = fs.readFileSync(path.join(serverShared, file), "utf8");
+      expect(b).toBe(a);
+    }
+  });
+
+  it("ensures client/ has zero imports outside /client and server/ has zero imports outside /server", () => {
+    const clientRoot = path.join(ROOT_DIR, "client");
+    for (const file of collectSourceFiles(clientRoot)) {
+      const content = fs.readFileSync(file, "utf8");
+      const matches = content.matchAll(/from\s+["'](\.[^"']+)["']/g);
+      for (const m of matches) {
+        const resolved = path.resolve(path.dirname(file), m[1]);
+        expect(
+          resolved.startsWith(clientRoot + path.sep) || resolved === clientRoot,
+          `${path.relative(ROOT_DIR, file)} escapes /client via ${m[1]}`
+        ).toBe(true);
+      }
+      expect(content).not.toMatch(/@\/(server|client)\//);
+    }
+
+    const serverRoot = path.join(ROOT_DIR, "server");
+    for (const file of collectSourceFiles(serverRoot)) {
+      const content = fs.readFileSync(file, "utf8");
+      const matches = content.matchAll(/from\s+["'](\.[^"']+)["']/g);
+      for (const m of matches) {
+        const resolved = path.resolve(path.dirname(file), m[1]);
+        expect(
+          resolved.startsWith(serverRoot + path.sep) || resolved === serverRoot,
+          `${path.relative(ROOT_DIR, file)} escapes /server via ${m[1]}`
+        ).toBe(true);
+      }
+      expect(content).not.toMatch(/@\//);
+    }
+  });
+
+  it("includes standalone manifests, Vercel config, and moved public assets", () => {
+    expect(fs.existsSync(path.join(ROOT_DIR, "client", "package.json"))).toBe(true);
+    expect(fs.existsSync(path.join(ROOT_DIR, "client", "tsconfig.json"))).toBe(true);
+    expect(fs.existsSync(path.join(ROOT_DIR, "client", "next.config.ts"))).toBe(true);
+    expect(fs.existsSync(path.join(ROOT_DIR, "client", "vercel.json"))).toBe(true);
+    expect(
+      fs.existsSync(path.join(ROOT_DIR, "client", "public", "audio-capture-worklet.js"))
+    ).toBe(true);
+    expect(fs.existsSync(path.join(ROOT_DIR, "client", "public", "window-icon.png"))).toBe(true);
+
+    expect(fs.existsSync(path.join(ROOT_DIR, "server", "package.json"))).toBe(true);
+    expect(fs.existsSync(path.join(ROOT_DIR, "server", "tsconfig.json"))).toBe(true);
+    expect(fs.existsSync(path.join(ROOT_DIR, "server", "server.ts"))).toBe(true);
+  });
+
+  it("validates CORS origins including Vercel exact URLs and wildcard previews", () => {
+    expect(parseAllowedCorsOrigins("", "")).toBeNull();
+    expect(parseAllowedCorsOrigins("*", "")).toBeNull();
+
+    const allowed = parseAllowedCorsOrigins(
+      "https://quick-round.vercel.app/, https://*.vercel.app",
+      "https://app.quickround.ai/"
+    );
+    expect(allowed).toEqual([
+      "https://quick-round.vercel.app",
+      "https://*.vercel.app",
+      "https://app.quickround.ai"
+    ]);
+
+    expect(isAllowedCorsOrigin("https://quick-round.vercel.app", allowed)).toBe(true);
+    expect(isAllowedCorsOrigin("https://preview-123.vercel.app", allowed)).toBe(true);
+    expect(isAllowedCorsOrigin("https://app.quickround.ai", allowed)).toBe(true);
+    expect(isAllowedCorsOrigin("http://quick-round.vercel.app", allowed)).toBe(false);
+    expect(isAllowedCorsOrigin("https://evil.example.com", allowed)).toBe(false);
+    expect(isAllowedCorsOrigin(undefined, allowed)).toBe(true);
+  });
+
+  it("maps frontend API and WebSocket URLs across Vercel and Render cleanly", () => {
+    expect(normalizeBackendBaseUrl("https://quickround-api.onrender.com/")).toBe(
+      "https://quickround-api.onrender.com"
+    );
+    expect(apiUrl("/api/auth/me", "https://quickround-api.onrender.com/")).toBe(
+      "https://quickround-api.onrender.com/api/auth/me"
+    );
+    expect(
+      wsUrl("/ws/listen?token=xyz", {
+        overrideBaseUrl: "https://quickround-api.onrender.com/"
+      })
+    ).toBe("wss://quickround-api.onrender.com/ws/listen?token=xyz");
+  });
+});

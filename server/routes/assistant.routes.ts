@@ -5,7 +5,7 @@ import {
 } from "../controllers/assistant.controller";
 import { homeAssistantLimiter } from "../middleware/rateLimit.middleware";
 import { validateBody } from "../middleware/validate.middleware";
-import { homeAssistantChatSchema, homeAssistantPrewarmSchema } from "../../shared/schemas";
+import { homeAssistantChatSchema, homeAssistantPrewarmSchema } from "../shared/schemas";
 import { asyncHandler } from "../utils/errors";
 
 export const assistantRouter = Router();

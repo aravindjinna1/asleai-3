@@ -10,7 +10,7 @@ import {
   activateTrialSchema,
   createOrderSchema,
   verifyPaymentSchema
-} from "../../shared/schemas";
+} from "../shared/schemas";
 import { asyncHandler } from "../utils/errors";
 
 export const paymentsRouter = Router();

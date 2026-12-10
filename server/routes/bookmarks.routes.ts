@@ -7,7 +7,7 @@ import {
 } from "../controllers/bookmarks.controller";
 import { requireAuth } from "../middleware/auth.middleware";
 import { validateBody } from "../middleware/validate.middleware";
-import { createBookmarkSchema } from "../../shared/schemas";
+import { createBookmarkSchema } from "../shared/schemas";
 import { asyncHandler } from "../utils/errors";
 
 export const bookmarksRouter = Router();

@@ -16,7 +16,7 @@ import {
   DEFAULT_BROWSER_ID,
   PROVIDER_CATALOG,
   normalizeBrowserId
-} from "../../shared/providers";
+} from "../shared/providers";
 import {
   buildPersonalizedProfileBlock,
   buildPromptSetupSnapshot,
@@ -27,14 +27,14 @@ import {
   type BuildTurnPromptOptions,
   type NormalizedImageAttachment,
   type PromptSetupSnapshot
-} from "../../shared/interview-helpers";
+} from "../shared/interview-helpers";
 import type {
   BridgeRuntimeStatus,
   BrowserId,
   ChatMessage,
   InterviewProfile,
   ProviderId
-} from "../../shared/types";
+} from "../shared/types";
 import { enrichScreenPrompt, extractTextFromImageBuffer } from "./ocr.service";
 import { logger } from "../utils/logger";
 import { getAiBridgeHeadless } from "../config/env";
@@ -46,7 +46,7 @@ import {
   isPrewarmedPageFresh,
   pickIdleSessionKeyToEvict,
   planProviderPageSelection
-} from "../../shared/bridge-warmup";
+} from "../shared/bridge-warmup";
 
 export class BridgeGateError extends Error {
   readonly isBridgeGate = true;
@@ -2671,7 +2671,7 @@ export {
   buildPersonalizedProfileBlock,
   buildPromptSetupSnapshot,
   type PromptSetupSnapshot
-} from "../../shared/interview-helpers";
+} from "../shared/interview-helpers";
 
 export type BuildFinalPromptOptions = Omit<BuildTurnPromptOptions, "screenEnricher">;
 

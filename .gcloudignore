@@ -1,6 +1,10 @@
 node_modules/
+client/node_modules/
+server/node_modules/
 .next/
+client/.next/
 dist/
+server/dist/
 dist-electron/
 data/
 .git/
@@ -14,6 +18,10 @@ tests/
 *.log
 .env
 .env.local
+client/.env
+client/.env.local
+server/.env
+server/.env.local
 bun.lock
 README.md
 TODO.md

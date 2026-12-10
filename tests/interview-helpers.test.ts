@@ -13,7 +13,7 @@ import {
   isDirectIdentityQuestion,
   normalizeIncomingAttachments,
   sanitizeAssistantIdentityText
-} from "../shared/interview-helpers";
+} from "../client/shared/interview-helpers";
 
 describe("shared/interview-helpers", () => {
   it("cleans common spoken technical terms", () => {
@@ -98,7 +98,7 @@ describe("shared/interview-helpers", () => {
 
   it("exposes all 8 supported browsers with Chrome as default", async () => {
     const { BROWSER_IDS, DEFAULT_BROWSER_ID, normalizeBrowserId } = await import(
-      "../shared/providers"
+      "../client/shared/providers"
     );
     expect(DEFAULT_BROWSER_ID).toBe("chrome");
     expect(BROWSER_IDS).toEqual([
@@ -226,7 +226,7 @@ describe("shared/interview-helpers", () => {
   });
 
   it("never suggests a Duck.ai API key in Browser Bridge gate guidance", async () => {
-    const { PROVIDER_CATALOG } = await import("../shared/providers");
+    const { PROVIDER_CATALOG } = await import("../client/shared/providers");
     const { buildBridgeGuidance } = await import("../server/services/ai-providers.service");
 
     expect(PROVIDER_CATALOG.duckai.supportsDirectApi).toBe(false);

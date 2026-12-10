@@ -5,7 +5,7 @@ import {
   listUserBookmarksRepo
 } from "../db/bookmarks.repo";
 import { getUserTemplateSettingsRepo } from "../db/templates.repo";
-import { buildMockQuizPromptFromBookmarks } from "../../shared/interview-helpers";
+import { buildMockQuizPromptFromBookmarks } from "../shared/interview-helpers";
 import { BadRequestError, NotFoundError } from "../utils/errors";
 
 export async function listBookmarksController(req: Request, res: Response): Promise<void> {

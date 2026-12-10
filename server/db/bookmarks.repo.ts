@@ -1,6 +1,6 @@
 import { ObjectId } from "mongodb";
 import { getCollections } from "./client";
-import type { BookmarkItem } from "../../shared/types";
+import type { BookmarkItem } from "../shared/types";
 
 export interface ListBookmarksOptions {
   page?: number;

@@ -1,7 +1,7 @@
 import { ObjectId } from "mongodb";
 import { getCollections } from "./client";
 import { BadRequestError, NotFoundError } from "../utils/errors";
-import type { CandidateReviewStatus, CandidateReviewSubmission } from "../../shared/types";
+import type { CandidateReviewStatus, CandidateReviewSubmission } from "../shared/types";
 
 export interface CreateCandidateReviewInput {
   userId?: string | null;
