@@ -11,6 +11,8 @@ const nextConfig: NextConfig = {
     "localhost",
     "127.0.0.1",
     "**.localhost",
+    "asleai-3.vercel.app",
+    "quickroundai.onrender.com",
     "**.vercel.app",
     "**.run.app",
     "*.asia-southeast1.run.app",

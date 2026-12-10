@@ -40,6 +40,9 @@ function getAppOrigin(req: Request): string {
       return firstExactOrigin;
     }
   }
+  if (process.env.RENDER) {
+    return "https://asleai-3.vercel.app";
+  }
   const rawProto = req.headers["x-forwarded-proto"];
   const protoVal = Array.isArray(rawProto) ? rawProto[0] : rawProto;
   const proto =

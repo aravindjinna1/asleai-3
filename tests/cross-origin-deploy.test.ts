@@ -2,10 +2,17 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  DEFAULT_ALLOWED_CORS_ORIGINS,
   isAllowedCorsOrigin,
   parseAllowedCorsOrigins
 } from "../server/middleware/security.middleware";
-import { apiUrl, normalizeBackendBaseUrl, wsUrl } from "../client/lib/backend-url";
+import {
+  PRODUCTION_BACKEND_URL,
+  apiUrl,
+  normalizeBackendBaseUrl,
+  resolveBackendBaseUrl,
+  wsUrl
+} from "../client/lib/backend-url";
 
 const ROOT_DIR = path.resolve(__dirname, "..");
 
@@ -87,39 +94,46 @@ describe("standalone Vercel client & Render server architecture", () => {
     expect(fs.existsSync(path.join(ROOT_DIR, "server", "server.ts"))).toBe(true);
   });
 
-  it("validates CORS origins including Vercel exact URLs and wildcard previews", () => {
-    expect(parseAllowedCorsOrigins("", "")).toBeNull();
+  it("validates CORS origins array with Vercel production, local fallbacks, and wildcard previews", () => {
+    expect(parseAllowedCorsOrigins("", "")).toEqual([...DEFAULT_ALLOWED_CORS_ORIGINS]);
     expect(parseAllowedCorsOrigins("*", "")).toBeNull();
 
     const allowed = parseAllowedCorsOrigins(
-      "https://quick-round.vercel.app/, https://*.vercel.app",
+      "https://asleai-3.vercel.app/, https://*.vercel.app",
       "https://app.quickround.ai/"
     );
     expect(allowed).toEqual([
-      "https://quick-round.vercel.app",
+      ...DEFAULT_ALLOWED_CORS_ORIGINS,
       "https://*.vercel.app",
       "https://app.quickround.ai"
     ]);
 
-    expect(isAllowedCorsOrigin("https://quick-round.vercel.app", allowed)).toBe(true);
+    expect(isAllowedCorsOrigin("https://asleai-3.vercel.app", allowed)).toBe(true);
+    expect(isAllowedCorsOrigin("http://localhost:3000", allowed)).toBe(true);
+    expect(isAllowedCorsOrigin("http://127.0.0.1:3000", allowed)).toBe(true);
     expect(isAllowedCorsOrigin("https://preview-123.vercel.app", allowed)).toBe(true);
     expect(isAllowedCorsOrigin("https://app.quickround.ai", allowed)).toBe(true);
-    expect(isAllowedCorsOrigin("http://quick-round.vercel.app", allowed)).toBe(false);
+    expect(isAllowedCorsOrigin("http://asleai-3.vercel.app", allowed)).toBe(false);
     expect(isAllowedCorsOrigin("https://evil.example.com", allowed)).toBe(false);
     expect(isAllowedCorsOrigin(undefined, allowed)).toBe(true);
   });
 
-  it("maps frontend API and WebSocket URLs across Vercel and Render cleanly", () => {
-    expect(normalizeBackendBaseUrl("https://quickround-api.onrender.com/")).toBe(
-      "https://quickround-api.onrender.com"
+  it("maps frontend API and WebSocket URLs across Vercel and Render cleanly with local fallback", () => {
+    expect(normalizeBackendBaseUrl("https://quickroundai.onrender.com/")).toBe(
+      "https://quickroundai.onrender.com"
     );
-    expect(apiUrl("/api/auth/me", "https://quickround-api.onrender.com/")).toBe(
-      "https://quickround-api.onrender.com/api/auth/me"
+    expect(
+      resolveBackendBaseUrl({
+        windowLocation: { protocol: "https:", host: "asleai-3.vercel.app" }
+      })
+    ).toBe(PRODUCTION_BACKEND_URL);
+    expect(apiUrl("/api/auth/me", "https://quickroundai.onrender.com/")).toBe(
+      "https://quickroundai.onrender.com/api/auth/me"
     );
     expect(
       wsUrl("/ws/listen?token=xyz", {
-        overrideBaseUrl: "https://quickround-api.onrender.com/"
+        overrideBaseUrl: "https://quickroundai.onrender.com/"
       })
-    ).toBe("wss://quickround-api.onrender.com/ws/listen?token=xyz");
+    ).toBe("wss://quickroundai.onrender.com/ws/listen?token=xyz");
   });
 });

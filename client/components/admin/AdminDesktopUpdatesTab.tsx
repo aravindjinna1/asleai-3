@@ -9,6 +9,7 @@ import type {
   DesktopUpdateCheckResult
 } from "@/shared/admin";
 import { authFetch } from "../../lib/api-client";
+import { apiUrl } from "../../lib/backend-url";
 
 interface ReleaseFormState {
   mode: "create" | "edit";
@@ -186,7 +187,9 @@ export function AdminDesktopUpdatesTab({
     e.preventDefault();
     try {
       const res = await fetch(
-        `/api/desktop/latest?version=${encodeURIComponent(probeVersion.trim() || "0.0.0")}&channel=stable`,
+        apiUrl(
+          `/api/desktop/latest?version=${encodeURIComponent(probeVersion.trim() || "0.0.0")}&channel=stable`
+        ),
         { cache: "no-store" }
       );
       const data = (await res.json()) as DesktopUpdateCheckResult & { ok?: boolean; error?: string };

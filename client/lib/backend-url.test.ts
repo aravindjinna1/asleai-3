@@ -1,55 +1,127 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { apiUrl, normalizeBackendBaseUrl, wsUrl } from "./backend-url";
+import {
+  LOCAL_BACKEND_URL,
+  PRODUCTION_BACKEND_URL,
+  apiUrl,
+  normalizeBackendBaseUrl,
+  resolveBackendBaseUrl,
+  resolveFallbackBackendBaseUrl,
+  wsUrl
+} from "./backend-url";
 
 test("normalizeBackendBaseUrl trims trailing slashes and ignores empty values", () => {
   assert.equal(normalizeBackendBaseUrl(""), "");
   assert.equal(normalizeBackendBaseUrl("   "), "");
   assert.equal(
-    normalizeBackendBaseUrl("https://quickround-api.onrender.com/"),
-    "https://quickround-api.onrender.com"
+    normalizeBackendBaseUrl("https://quickroundai.onrender.com/"),
+    "https://quickroundai.onrender.com"
   );
   assert.equal(
-    normalizeBackendBaseUrl("http://localhost:4000///"),
-    "http://localhost:4000"
+    normalizeBackendBaseUrl("http://localhost:3000///"),
+    "http://localhost:3000"
+  );
+});
+
+test("resolveFallbackBackendBaseUrl connects Vercel frontend to Render and local ports cleanly", () => {
+  assert.equal(
+    resolveFallbackBackendBaseUrl({
+      protocol: "https:",
+      host: "asleai-3.vercel.app",
+      hostname: "asleai-3.vercel.app",
+      port: ""
+    }),
+    PRODUCTION_BACKEND_URL
+  );
+  assert.equal(
+    resolveFallbackBackendBaseUrl({
+      protocol: "https:",
+      host: "asleai-3-git-main.vercel.app"
+    }),
+    PRODUCTION_BACKEND_URL
+  );
+  assert.equal(
+    resolveFallbackBackendBaseUrl({
+      protocol: "http:",
+      host: "localhost:3001",
+      hostname: "localhost",
+      port: "3001"
+    }),
+    LOCAL_BACKEND_URL
+  );
+  assert.equal(
+    resolveFallbackBackendBaseUrl({
+      protocol: "http:",
+      host: "localhost:3000",
+      hostname: "localhost",
+      port: "3000"
+    }),
+    ""
+  );
+  assert.equal(
+    resolveFallbackBackendBaseUrl({
+      protocol: "https:",
+      host: "ais-dev-example.asia-southeast1.run.app"
+    }),
+    ""
+  );
+});
+
+test("resolveBackendBaseUrl honors explicit overrides and falls back when env is unset", () => {
+  assert.equal(
+    resolveBackendBaseUrl({
+      overrideBaseUrl: "https://custom-api.example.com/"
+    }),
+    "https://custom-api.example.com"
+  );
+  assert.equal(
+    resolveBackendBaseUrl({
+      overrideBaseUrl: ""
+    }),
+    ""
+  );
+  assert.equal(
+    resolveBackendBaseUrl({
+      windowLocation: { protocol: "https:", host: "asleai-3.vercel.app" }
+    }),
+    PRODUCTION_BACKEND_URL
   );
 });
 
 test("apiUrl resolves relative paths cross-origin when backend URL is configured and same-origin otherwise", () => {
   assert.equal(apiUrl("/api/pricing", ""), "/api/pricing");
   assert.equal(
-    apiUrl("/api/pricing", "https://quickround-api.onrender.com/"),
-    "https://quickround-api.onrender.com/api/pricing"
+    apiUrl("/api/pricing", "https://quickroundai.onrender.com/"),
+    "https://quickroundai.onrender.com/api/pricing"
   );
   assert.equal(
-    apiUrl("api/auth/me", "https://quickround-api.onrender.com"),
-    "https://quickround-api.onrender.com/api/auth/me"
+    apiUrl("api/auth/me", "https://quickroundai.onrender.com"),
+    "https://quickroundai.onrender.com/api/auth/me"
   );
   assert.equal(
-    apiUrl("https://other.example.com/health", "https://quickround-api.onrender.com"),
+    apiUrl("https://other.example.com/health", "https://quickroundai.onrender.com"),
     "https://other.example.com/health"
   );
 });
 
-test("wsUrl maps http/https backend URLs to ws/wss and falls back to windowLocation", () => {
+test("wsUrl maps http/https backend URLs to ws/wss and falls back to Render/Vercel or windowLocation", () => {
   assert.equal(
     wsUrl("/ws/listen?token=abc", {
-      overrideBaseUrl: "https://quickround-api.onrender.com/"
+      overrideBaseUrl: "https://quickroundai.onrender.com/"
     }),
-    "wss://quickround-api.onrender.com/ws/listen?token=abc"
+    "wss://quickroundai.onrender.com/ws/listen?token=abc"
   );
   assert.equal(
     wsUrl("/ws/listen?token=abc", {
-      overrideBaseUrl: "http://127.0.0.1:4000"
+      overrideBaseUrl: "http://127.0.0.1:3000"
     }),
-    "ws://127.0.0.1:4000/ws/listen?token=abc"
+    "ws://127.0.0.1:3000/ws/listen?token=abc"
   );
   assert.equal(
     wsUrl("/ws/listen?token=abc", {
-      overrideBaseUrl: "",
-      windowLocation: { protocol: "https:", host: "quickround.vercel.app" }
+      windowLocation: { protocol: "https:", host: "asleai-3.vercel.app" }
     }),
-    "wss://quickround.vercel.app/ws/listen?token=abc"
+    "wss://quickroundai.onrender.com/ws/listen?token=abc"
   );
   assert.equal(
     wsUrl("/ws/listen?token=abc", {

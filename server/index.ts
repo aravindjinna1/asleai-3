@@ -193,7 +193,9 @@ export async function bootstrap(): Promise<void> {
     const pathname = req.url?.split("?")[0] || "";
     if (pathname === "/ws/listen" || pathname === "/ws/listen/") {
       const origin = typeof req.headers.origin === "string" ? req.headers.origin : undefined;
-      if (!isAllowedCorsOrigin(origin, allowedWsOrigins)) {
+      const rawHost = req.headers["x-forwarded-host"] || req.headers.host;
+      const requestHost = (Array.isArray(rawHost) ? rawHost[0] : rawHost)?.split(",")[0]?.trim();
+      if (!isAllowedCorsOrigin(origin, allowedWsOrigins, requestHost)) {
         socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
         socket.destroy();
         return;
@@ -251,12 +253,13 @@ export async function bootstrap(): Promise<void> {
       warmReq.on("error", () => {});
     }
 
-    const isCloudRunServerless = Boolean(process.env.K_SERVICE);
-    if (
+    const isLowMemoryManagedPlatform = Boolean(process.env.K_SERVICE || process.env.RENDER);
+    const explicitWarmup = process.env.AI_BRIDGE_WARMUP_WHISPER?.trim().toLowerCase();
+    const shouldWarmupAtBoot =
       cfg.nodeEnv !== "test" &&
-      !isCloudRunServerless &&
-      process.env.AI_BRIDGE_WARMUP_WHISPER !== "false"
-    ) {
+      explicitWarmup !== "false" &&
+      (!isLowMemoryManagedPlatform || explicitWarmup === "true");
+    if (shouldWarmupAtBoot) {
       whisperWarmupTimer = setTimeout(() => {
         warmUpLocalWhisper();
       }, 1500);
