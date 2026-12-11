@@ -8,7 +8,9 @@ function resolveFrontendFingerprint(): { buildId: string; version: string } {
   let version = "1.0.0";
   try {
     const pkgPath = path.join(process.cwd(), "package.json");
-    const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8")) as { version?: string };
+    const pkg = JSON.parse(
+      fs.readFileSync(/*turbopackIgnore: true*/ pkgPath, "utf8")
+    ) as { version?: string };
     if (pkg.version) version = pkg.version;
   } catch {
     // Fallback
@@ -26,8 +28,8 @@ function resolveFrontendFingerprint(): { buildId: string; version: string } {
       path.join(process.cwd(), "client", ".next", "BUILD_ID")
     ]) {
       try {
-        if (fs.existsSync(buildIdPath)) {
-          buildId = fs.readFileSync(buildIdPath, "utf8").trim();
+        if (fs.existsSync(/*turbopackIgnore: true*/ buildIdPath)) {
+          buildId = fs.readFileSync(/*turbopackIgnore: true*/ buildIdPath, "utf8").trim();
           if (buildId) break;
         }
       } catch {

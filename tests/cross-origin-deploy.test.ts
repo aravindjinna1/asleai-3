@@ -84,6 +84,16 @@ describe("standalone Vercel client & Render server architecture", () => {
     expect(fs.existsSync(path.join(ROOT_DIR, "client", "tsconfig.json"))).toBe(true);
     expect(fs.existsSync(path.join(ROOT_DIR, "client", "next.config.ts"))).toBe(true);
     expect(fs.existsSync(path.join(ROOT_DIR, "client", "vercel.json"))).toBe(true);
+    expect(fs.existsSync(path.join(ROOT_DIR, "vercel.json"))).toBe(true);
+
+    const rootVercel = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, "vercel.json"), "utf8")) as {
+      outputDirectory?: string;
+      buildCommand?: string;
+      framework?: string;
+    };
+    expect(rootVercel.framework).toBe("nextjs");
+    expect(rootVercel.outputDirectory).toBe("client/.next");
+    expect(rootVercel.buildCommand).toContain("client");
     expect(
       fs.existsSync(path.join(ROOT_DIR, "client", "public", "audio-capture-worklet.js"))
     ).toBe(true);
