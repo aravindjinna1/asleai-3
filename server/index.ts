@@ -253,13 +253,12 @@ export async function bootstrap(): Promise<void> {
       warmReq.on("error", () => {});
     }
 
-    const isLowMemoryManagedPlatform = Boolean(process.env.K_SERVICE || process.env.RENDER);
-    const explicitWarmup = process.env.AI_BRIDGE_WARMUP_WHISPER?.trim().toLowerCase();
-    const shouldWarmupAtBoot =
+    const isCloudRunServerless = Boolean(process.env.K_SERVICE);
+    if (
       cfg.nodeEnv !== "test" &&
-      explicitWarmup !== "false" &&
-      (!isLowMemoryManagedPlatform || explicitWarmup === "true");
-    if (shouldWarmupAtBoot) {
+      !isCloudRunServerless &&
+      process.env.AI_BRIDGE_WARMUP_WHISPER !== "false"
+    ) {
       whisperWarmupTimer = setTimeout(() => {
         warmUpLocalWhisper();
       }, 1500);

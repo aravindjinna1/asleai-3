@@ -537,7 +537,7 @@ export async function getAsrPipeline(): Promise<ActiveAsrPipeline> {
         const transformers = await loadTransformers();
         configureTransformersEnv(transformers);
 
-        const preferLightweightModel = Boolean(process.env.K_SERVICE || process.env.RENDER);
+        const preferLightweightModel = Boolean(process.env.K_SERVICE);
         if (!preferLightweightModel) {
           try {
             // Prefer full-precision acoustic encoder + fast int8 decoder (~105ms/3s, higher accuracy)
