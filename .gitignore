@@ -7,6 +7,8 @@ data/
 dist/
 server/dist/
 dist-electron/
+.playwright-browsers/
+server/.playwright-browsers/
 *.log
 .playwright-cli/
 .env

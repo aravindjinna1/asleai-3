@@ -3,6 +3,7 @@ import cors from "cors";
 import crypto from "crypto";
 import type { NextFunction, Request, Response } from "express";
 import { getConfig } from "../config/env";
+import { logger } from "../utils/logger";
 
 export const securityHeadersMiddleware = helmet({
   contentSecurityPolicy: false,
@@ -39,6 +40,9 @@ export function requestIdMiddleware(
 
 export const DEFAULT_ALLOWED_CORS_ORIGINS: readonly string[] = [
   "https://asleai-3.vercel.app",
+  "https://asleai-3-*.vercel.app",
+  "https://ais-dev-7psttg3hor7une7xkr3vte-621274611024.asia-southeast1.run.app",
+  "https://ais-pre-7psttg3hor7une7xkr3vte-621274611024.asia-southeast1.run.app",
   "http://localhost:3000",
   "http://127.0.0.1:3000",
   "http://localhost:3001",
@@ -47,6 +51,8 @@ export const DEFAULT_ALLOWED_CORS_ORIGINS: readonly string[] = [
 
 export function normalizeOriginPattern(raw: string): string {
   return String(raw || "")
+    .trim()
+    .replace(/^['"]+|['"]+$/g, "")
     .trim()
     .replace(/\/+$/, "")
     .toLowerCase();
@@ -90,6 +96,36 @@ export function parseAllowedCorsOrigins(
   );
 }
 
+function matchesWildcardOriginPattern(normalizedOrigin: string, pattern: string): boolean {
+  if (!pattern.includes("*")) return false;
+  try {
+    const parsedOrigin = new URL(normalizedOrigin);
+    const schemeIdx = pattern.indexOf("://");
+    if (schemeIdx <= 0) return false;
+    const schemePart = pattern.slice(0, schemeIdx);
+    const restPattern = pattern.slice(schemeIdx + 3);
+    if (parsedOrigin.protocol !== `${schemePart}:`) return false;
+
+    const [hostPattern, portPattern] = restPattern.split(":", 2);
+    if (!hostPattern || !hostPattern.includes("*")) return false;
+    if (portPattern && parsedOrigin.port !== portPattern) return false;
+
+    const host = parsedOrigin.hostname.toLowerCase();
+    if (hostPattern.startsWith("*.")) {
+      const suffix = hostPattern.slice(1); // ".vercel.app"
+      return host.endsWith(suffix) && host.length > suffix.length;
+    }
+
+    const escaped = hostPattern
+      .split("*")
+      .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+      .join("[a-z0-9.-]+");
+    return new RegExp(`^${escaped}$`).test(host);
+  } catch {
+    return false;
+  }
+}
+
 export function isAllowedCorsOrigin(
   origin: string | undefined,
   allowedPatterns: string[] | null,
@@ -116,31 +152,14 @@ export function isAllowedCorsOrigin(
   for (const pattern of allowedPatterns) {
     if (pattern === "*") return true;
     if (pattern === normalizedOrigin) return true;
-
-    // Support wildcard subdomain entries such as "https://*.vercel.app"
-    if (pattern.includes("*.")) {
-      try {
-        const parsedOrigin = new URL(normalizedOrigin);
-        const [schemePart, hostPattern] = pattern.split("://");
-        if (
-          schemePart &&
-          hostPattern &&
-          parsedOrigin.protocol === `${schemePart}:` &&
-          hostPattern.startsWith("*.")
-        ) {
-          const suffix = hostPattern.slice(1); // ".vercel.app"
-          const host = parsedOrigin.hostname.toLowerCase();
-          if (host.endsWith(suffix) && host.length > suffix.length) {
-            return true;
-          }
-        }
-      } catch {
-        // Ignore malformed pattern or origin
-      }
+    if (matchesWildcardOriginPattern(normalizedOrigin, pattern)) {
+      return true;
     }
   }
   return false;
 }
+
+const recentRejectedCorsLogs = new Map<string, number>();
 
 export function createCorsMiddleware() {
   const cfg = getConfig();
@@ -155,6 +174,18 @@ export function createCorsMiddleware() {
       callback(null, { origin: true, credentials: true });
       return;
     }
-    callback(new Error("CORS origin not allowed"));
+
+    const now = Date.now();
+    const key = origin || "unknown";
+    const lastLogged = recentRejectedCorsLogs.get(key) || 0;
+    if (now - lastLogged > 60_000) {
+      if (recentRejectedCorsLogs.size > 100) {
+        recentRejectedCorsLogs.clear();
+      }
+      recentRejectedCorsLogs.set(key, now);
+      logger.warn("Blocked disallowed CORS origin", { origin, method: req.method });
+    }
+    // Reject cleanly without throwing an unhandled HTTP 500 error in Express
+    callback(null, { origin: false });
   });
 }

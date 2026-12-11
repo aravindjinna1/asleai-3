@@ -65,10 +65,20 @@ export function getBrowserBridgeFailureMessage(error: unknown): string {
   if (/ERR_NETWORK_ACCESS_DENIED|ERR_INTERNET_DISCONNECTED|ERR_PROXY_CONNECTION_FAILED|ENOTFOUND|ETIMEDOUT/i.test(message)) {
     return "The AI provider is unreachable from this network. Check your internet, proxy, or firewall settings, then retry.";
   }
-  if (/Executable doesn't exist|browserType\.launch/i.test(message)) {
-    return "No supported AI browser could be started. Install Chrome or run `npx playwright install chromium`, then restart Quick Round AI.";
+  if (/error while loading shared libraries|cannot open shared object file/i.test(message)) {
+    return "Cloud AI browser is missing Linux system libraries required by Chromium on this server. Add a GEMINI_API_KEY on the backend or save an API key in Direct API settings, or deploy the server with Docker (`npx playwright install --with-deps chromium`).";
+  }
+  if (/Executable doesn't exist|browserType\.launch|Failed to launch/i.test(message)) {
+    return "No supported AI browser could be started. Ensure Chrome or `npx playwright install chromium` is available on the server, or save an API key in Direct API settings.";
+  }
+  if (/AI service runtime is temporarily unavailable/i.test(message)) {
+    return "Cloud AI browser could not start on the server. Check the server logs for Chromium details, or use Direct API settings with your own API key.";
   }
   return "The AI browser could not reach a ready provider session. Check the server log, confirm the browser is signed in if needed, and try again.";
+}
+
+export function getServerFallbackGeminiKey(): string {
+  return process.env.GEMINI_API_KEY?.trim() || "";
 }
 
 export interface ProviderWindowSeedState {
@@ -539,36 +549,93 @@ function findLocalBrowserExecutable(browserId: BrowserId): string | null {
   return null;
 }
 
-export function findContainerChromiumExecutable(): string | null {
-  const roots = [process.env.PLAYWRIGHT_BROWSERS_PATH, "/ms-playwright"].filter(Boolean) as string[];
+export function getPlaywrightBrowserSearchRoots(opts?: {
+  env?: Record<string, string | undefined>;
+  cwd?: string;
+  homedir?: string;
+}): string[] {
+  const env = opts?.env ?? process.env;
+  const cwd = opts?.cwd ?? process.cwd();
+  const home = opts?.homedir ?? os.homedir();
+  const rawRoots = [
+    env.PLAYWRIGHT_BROWSERS_PATH?.trim(),
+    path.resolve(cwd, ".playwright-browsers"),
+    path.resolve(cwd, "server", ".playwright-browsers"),
+    path.resolve(__dirname, "..", ".playwright-browsers"),
+    path.resolve(__dirname, "..", "..", ".playwright-browsers"),
+    home ? path.join(home, ".cache", "ms-playwright") : "",
+    "/opt/render/.cache/ms-playwright",
+    "/opt/render/project/src/server/.playwright-browsers",
+    "/opt/render/project/src/.playwright-browsers",
+    "/ms-playwright",
+    "/root/.cache/ms-playwright"
+  ].filter(Boolean) as string[];
+  return Array.from(new Set(rawRoots));
+}
+
+export function findContainerChromiumCandidates(opts?: {
+  env?: Record<string, string | undefined>;
+  cwd?: string;
+  homedir?: string;
+}): string[] {
+  const env = opts?.env ?? process.env;
+  const found: string[] = [];
+  const pushIfExists = (candidate: string | null | undefined) => {
+    if (!candidate) return;
+    try {
+      if (fs.existsSync(candidate) && !found.includes(candidate)) {
+        found.push(candidate);
+      }
+    } catch {
+      // Skip unreadable path
+    }
+  };
+
+  pushIfExists(env.CHROME_PATH?.trim());
+  pushIfExists(env.CHROMIUM_PATH?.trim());
+
+  const roots = getPlaywrightBrowserSearchRoots(opts);
   for (const root of roots) {
     try {
       if (!fs.existsSync(root)) continue;
       const entries = fs.readdirSync(root);
       for (const entry of entries) {
         if (entry.startsWith("chromium_headless_shell-")) {
-          const candidate = path.join(
-            root,
-            entry,
-            "chrome-headless-shell-linux64",
-            "chrome-headless-shell"
-          );
-          if (fs.existsSync(candidate)) return candidate;
+          pushIfExists(path.join(root, entry, "chrome-headless-shell-linux64", "chrome-headless-shell"));
+          pushIfExists(path.join(root, entry, "chrome-headless-shell-linux", "chrome-headless-shell"));
         }
         if (entry.startsWith("chromium-")) {
-          const candidate = path.join(root, entry, "chrome-linux", "chrome");
-          if (fs.existsSync(candidate)) return candidate;
+          pushIfExists(path.join(root, entry, "chrome-linux64", "chrome"));
+          pushIfExists(path.join(root, entry, "chrome-linux", "chrome"));
         }
       }
     } catch {
       // Skip unreadable root
     }
   }
-  return null;
+
+  for (const sysBin of [
+    "/usr/bin/chromium",
+    "/usr/bin/chromium-browser",
+    "/usr/bin/google-chrome",
+    "/usr/bin/google-chrome-stable"
+  ]) {
+    pushIfExists(sysBin);
+  }
+
+  return found;
+}
+
+export function findContainerChromiumExecutable(opts?: {
+  env?: Record<string, string | undefined>;
+  cwd?: string;
+  homedir?: string;
+}): string | null {
+  return findContainerChromiumCandidates(opts)[0] ?? null;
 }
 
 function findPlaywrightEngineExecutable(prefix: "firefox-" | "webkit-"): string | null {
-  const roots = [process.env.PLAYWRIGHT_BROWSERS_PATH, "/ms-playwright"].filter(Boolean) as string[];
+  const roots = getPlaywrightBrowserSearchRoots();
   for (const root of roots) {
     try {
       if (!fs.existsSync(root)) continue;
@@ -865,68 +932,87 @@ async function launchSingleBrowserBackend(
       if (!allowGenericChromiumFallback) return false;
     }
 
-    const containerExec = findContainerChromiumExecutable();
+    const cloudEnv = isHeadlessCloudEnv();
+    const containerCandidates = findContainerChromiumCandidates();
     const channel =
-      !isHeadlessCloudEnv() && targetBrowser === "edge"
+      !cloudEnv && targetBrowser === "edge"
         ? "msedge"
-        : !isHeadlessCloudEnv() && targetBrowser === "chrome"
+        : !cloudEnv && targetBrowser === "chrome"
           ? "chrome"
           : undefined;
-    const customExec = isHeadlessCloudEnv() ? containerExec : findLocalBrowserExecutable(targetBrowser);
+    const customExec = cloudEnv ? containerCandidates[0] ?? null : findLocalBrowserExecutable(targetBrowser);
 
-    if (!isHeadlessCloudEnv() && !customExec && !channel && !allowGenericChromiumFallback) {
+    if (!cloudEnv && !customExec && !channel && !allowGenericChromiumFallback) {
       return false;
     }
 
     const launchArgs = [
-      ...(isHeadlessCloudEnv()
-        ? ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"]
+      ...(cloudEnv
+        ? ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage", "--disable-gpu"]
         : []),
       "--no-first-run",
       "--no-default-browser-check",
       "--disable-blink-features=AutomationControlled"
     ];
 
-    try {
-      browser = await chromium.launch({
-        ...(customExec ? { executablePath: customExec } : channel ? { channel } : {}),
-        headless: true,
-        args: launchArgs,
-        ignoreDefaultArgs: ["--enable-automation"]
-      });
-      sharedPersistentContext = null;
-      browserConnectionMode = isHeadlessCloudEnv()
-        ? targetBrowser === "chrome"
-          ? "cloud-headless"
-          : "cloud-fallback"
-        : "background-headless";
-      activeBrowserName = isHeadlessCloudEnv()
-        ? targetBrowser === "chrome"
-          ? "Chrome (Cloud Headless)"
-          : `${meta.shortLabel} (Cloud Headless Fallback)`
-        : `${meta.shortLabel} (Background)`;
-      activeBrowserId = targetBrowser;
-      return true;
-    } catch {
-      if (allowGenericChromiumFallback || isHeadlessCloudEnv()) {
-        try {
-          browser = await chromium.launch({
-            ...(containerExec ? { executablePath: containerExec } : {}),
-            headless: true,
-            args: launchArgs,
-            ignoreDefaultArgs: ["--enable-automation"]
-          });
-          sharedPersistentContext = null;
-          browserConnectionMode = isHeadlessCloudEnv() ? "cloud-fallback" : "background-headless";
-          activeBrowserName = `${meta.shortLabel} (Background Chromium)`;
-          activeBrowserId = targetBrowser;
-          return true;
-        } catch {
-          return false;
+    const execAttempts: Array<{ executablePath?: string; channel?: string }> = [];
+    if (customExec) {
+      execAttempts.push({ executablePath: customExec });
+    } else if (channel) {
+      execAttempts.push({ channel });
+    }
+    if (cloudEnv || allowGenericChromiumFallback) {
+      for (const candidatePath of containerCandidates) {
+        if (candidatePath !== customExec) {
+          execAttempts.push({ executablePath: candidatePath });
         }
       }
-      return false;
+      if (execAttempts.length === 0 || allowGenericChromiumFallback) {
+        execAttempts.push({});
+      }
     }
+
+    let lastChromiumErr: unknown = null;
+    for (let idx = 0; idx < execAttempts.length; idx++) {
+      const targetOpts = execAttempts[idx];
+      try {
+        browser = await chromium.launch({
+          ...(targetOpts.executablePath ? { executablePath: targetOpts.executablePath } : {}),
+          ...(targetOpts.channel ? { channel: targetOpts.channel } : {}),
+          headless: true,
+          args: launchArgs,
+          ignoreDefaultArgs: ["--enable-automation"]
+        });
+        sharedPersistentContext = null;
+        const usedFallback = idx > 0 || (cloudEnv && targetBrowser !== "chrome");
+        browserConnectionMode = cloudEnv
+          ? usedFallback
+            ? "cloud-fallback"
+            : "cloud-headless"
+          : "background-headless";
+        activeBrowserName = cloudEnv
+          ? usedFallback
+            ? `${meta.shortLabel} (Cloud Headless Fallback)`
+            : "Chrome (Cloud Headless)"
+          : idx > 0
+            ? `${meta.shortLabel} (Background Chromium)`
+            : `${meta.shortLabel} (Background)`;
+        activeBrowserId = targetBrowser;
+        return true;
+      } catch (err) {
+        lastChromiumErr = err;
+        logger.warn("Headless Chromium launch attempt failed", {
+          browser: targetBrowser,
+          executablePath: targetOpts.executablePath || targetOpts.channel || "playwright-default",
+          error: err instanceof Error ? err.message.split("\n")[0] : String(err)
+        });
+      }
+    }
+
+    if (lastChromiumErr instanceof Error) {
+      throw lastChromiumErr;
+    }
+    return false;
   }
 
   // 3. Explicit Visible Local Desktop Mode (only when AI_BRIDGE_HEADLESS=false)
@@ -1047,10 +1133,9 @@ async function launchSingleBrowserBackend(
 }
 
 async function launchBrowserBackend(targetBrowser: BrowserId): Promise<void> {
-  const orderedBrowsers: BrowserId[] = [
-    targetBrowser,
-    ...BROWSER_IDS.filter((bid) => bid !== targetBrowser)
-  ];
+  const orderedBrowsers: BrowserId[] = isHeadlessCloudEnv()
+    ? [targetBrowser, ...(["chrome", "firefox", "webkit"] as BrowserId[]).filter((b) => b !== targetBrowser)]
+    : [targetBrowser, ...BROWSER_IDS.filter((bid) => bid !== targetBrowser)];
   let lastLaunchError: unknown = null;
 
   for (const candidate of orderedBrowsers) {
@@ -1067,9 +1152,9 @@ async function launchBrowserBackend(targetBrowser: BrowserId): Promise<void> {
       }
     } catch (err) {
       lastLaunchError = err;
-      logger.debug("Browser candidate could not start", {
+      logger.warn("Browser candidate could not start", {
         browser: candidate,
-        reason: err instanceof Error ? err.message : String(err)
+        reason: err instanceof Error ? err.message.split("\n")[0] : String(err)
       });
     }
   }
@@ -1545,6 +1630,7 @@ export async function prewarmBrowserBridge(
       session.lastError = hasPrompt
         ? null
         : `${PROVIDER_CATALOG[providerKey].name} may need one-time sign-in or verification in this browser.`;
+      session.prewarmTask = null;
       return {
         ...getBridgeRuntimeStatus(session.key),
         ready: hasPrompt,
@@ -1552,7 +1638,13 @@ export async function prewarmBrowserBridge(
         error: session.lastError
       };
     } catch (err) {
-      session.lastError = err instanceof Error ? err.message : "Pre-warm failed.";
+      logger.warn("Browser Bridge prewarm failed", {
+        provider: providerKey,
+        sessionKey: session.key,
+        reason: err instanceof Error ? err.message.split("\n")[0] : String(err)
+      });
+      session.lastError = getBrowserBridgeFailureMessage(err);
+      session.prewarmTask = null;
       return {
         ...getBridgeRuntimeStatus(session.key),
         ready: false,
@@ -1590,12 +1682,24 @@ export async function captureScreenshotForOcr(opts: {
         tempPage = await browser.newPage({ viewport: { width: 1280, height: 800 } });
       } else {
         const { chromium } = await import("playwright");
-        const execPath = findContainerChromiumExecutable();
-        tempBrowser = await chromium.launch({
-          ...(execPath ? { executablePath: execPath } : {}),
-          headless: true,
-          args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"]
-        });
+        const candidates = findContainerChromiumCandidates();
+        const launchArgs = ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage", "--disable-gpu"];
+        let lastErr: unknown = null;
+        for (const execPath of candidates.length > 0 ? candidates : [undefined]) {
+          try {
+            tempBrowser = await chromium.launch({
+              ...(execPath ? { executablePath: execPath } : {}),
+              headless: true,
+              args: launchArgs
+            });
+            break;
+          } catch (err) {
+            lastErr = err;
+          }
+        }
+        if (!tempBrowser) {
+          throw lastErr instanceof Error ? lastErr : new Error("Could not launch headless Chromium for OCR.");
+        }
         tempPage = await tempBrowser.newPage({ viewport: { width: 1280, height: 800 } });
       }
       await tempPage.goto(rawUrl, { waitUntil: "domcontentloaded", timeout: 25000 });

@@ -19,7 +19,8 @@ import {
   prependDirToPathEnv,
   removeDcAndHighPass,
   resilientFetchWithMirrors,
-  resolvePersistentSpeechCacheDir
+  resolvePersistentSpeechCacheDir,
+  resolveSpeechNumThreads
 } from "./speech.helpers";
 
 const SPEECH_CACHE_DIR = resolvePersistentSpeechCacheDir();
@@ -496,7 +497,7 @@ async function getStreamingRecognizer(): Promise<OnlineRecognizerLike> {
               joiner: joinerPath
             },
             tokens: tokensPath,
-            numThreads: 2,
+            numThreads: resolveSpeechNumThreads(),
             provider: "cpu",
             debug: 0
           },

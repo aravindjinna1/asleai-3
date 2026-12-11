@@ -10,6 +10,8 @@ data/
 .git/
 .github/
 .playwright-cli/
+.playwright-browsers/
+server/.playwright-browsers/
 .aistudio/
 build/
 electron/

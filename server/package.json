@@ -8,7 +8,8 @@
   },
   "scripts": {
     "dev": "tsx watch server.ts",
-    "build": "tsc -p tsconfig.json",
+    "postinstall": "node scripts/ensure-playwright-browser.cjs",
+    "build": "tsc -p tsconfig.json && node scripts/ensure-playwright-browser.cjs",
     "lint": "tsc -p tsconfig.json --noEmit",
     "start": "NODE_ENV=production node dist/server.js"
   },

@@ -34,6 +34,7 @@ import {
   getBrowserConnectionMeta,
   getProviderPage,
   getProviderWindowSeedState,
+  getServerFallbackGeminiKey,
   isBridgeBusy,
   isHeadlessCloudEnv,
   isOcrBusy,
@@ -695,6 +696,50 @@ export async function chatStreamController(req: Request, res: Response): Promise
       }
     }
 
+    const fallbackGeminiKey = getServerFallbackGeminiKey();
+    if (fallbackGeminiKey && !abortController.signal.aborted) {
+      try {
+        const promptForFallback =
+          imageAttachments.length > 0
+            ? await getQuestionWithOcrForProvider("gemini", true, true)
+            : buildVisionPrompt("gemini", true).prompt;
+        const fullText = await runDirectApiProvider(
+          "gemini",
+          fallbackGeminiKey,
+          promptForFallback,
+          res,
+          imageAttachments,
+          abortController.signal
+        );
+        const cleanLastText = sanitizeAssistantIdentityText(fullText);
+        if (cleanLastText) {
+          await appendChatMessageRepo({
+            userId: req.user!.userId,
+            chatId: activeChatId,
+            role: "assistant",
+            text: cleanLastText,
+            provider: "Quick Round AI"
+          }).catch(() => {});
+        }
+        if (!abortController.signal.aborted && !res.writableEnded) {
+          res.write(
+            `data: ${JSON.stringify({
+              type: "done",
+              text: cleanLastText,
+              provider: "Quick Round AI",
+              chatId: activeChatId
+            })}\n\n`
+          );
+          res.end();
+        }
+        return;
+      } catch (fallbackErr) {
+        logger.warn("Server Gemini cloud fallback failed", {
+          reason: fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr)
+        });
+      }
+    }
+
     throw lastBridgeError || new Error("Failed to generate response.");
   } catch (err) {
     if (!abortController.signal.aborted && !res.writableEnded) {
@@ -907,9 +952,31 @@ export async function chatNonStreamController(req: Request, res: Response): Prom
       setBridgeBusy(false, sessionKey);
     }
     if (lastErr) {
-      throw new BadRequestError(
-        "Unable to generate a response right now. Please try again in a moment."
-      );
+      const fallbackGeminiKey = getServerFallbackGeminiKey();
+      if (fallbackGeminiKey) {
+        try {
+          const promptForFallback =
+            imageAttachments.length > 0
+              ? await getQuestionWithOcrForProvider("gemini", true, true)
+              : buildVisionPrompt("gemini", true).prompt;
+          fullAnswer = await runDirectApiProvider(
+            "gemini",
+            fallbackGeminiKey,
+            promptForFallback,
+            mockRes,
+            imageAttachments
+          );
+          lastErr = null;
+        } catch (fallbackErr) {
+          logger.warn("Server Gemini non-stream fallback failed", {
+            reason: fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr)
+          });
+        }
+      }
+    }
+
+    if (lastErr) {
+      throw new BadRequestError(getBrowserBridgeFailureMessage(lastErr));
     }
   }
 

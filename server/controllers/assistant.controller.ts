@@ -15,9 +15,11 @@ import {
   executeBrowserBridgeTurn,
   getBrowserBridgeFailureMessage,
   getProviderWindowSeedState,
+  getServerFallbackGeminiKey,
   isBridgeBusy,
   markProviderWindowSeeded,
   prewarmBrowserBridge,
+  runDirectApiProvider,
   setBridgeBusy
 } from "../services/ai-providers.service";
 import { logger } from "../utils/logger";
@@ -189,6 +191,38 @@ export async function homeAssistantChatController(req: Request, res: Response): 
         logger[isGate ? "info" : "warn"]("Home assistant fallback triggered", {
           provider: candProvider.name,
           reason: err instanceof Error ? err.message : String(err)
+        });
+      }
+    }
+
+    const fallbackGeminiKey = getServerFallbackGeminiKey();
+    if (fallbackGeminiKey && !abortController.signal.aborted) {
+      try {
+        const builtFallback = buildHomeAssistantPrompt(rawMessages, { windowSeeded: false });
+        const lastText = await runDirectApiProvider(
+          "gemini",
+          fallbackGeminiKey,
+          builtFallback.prompt,
+          sseProxy,
+          [],
+          abortController.signal
+        );
+        const cleanLastText = sanitizeHomeAssistantText(lastText);
+        if (!abortController.signal.aborted && !res.writableEnded) {
+          res.write(
+            `data: ${JSON.stringify({
+              type: "done",
+              text: cleanLastText,
+              provider: "QuickRound LLM",
+              includesFullContext: builtFallback.includesFullContext
+            })}\n\n`
+          );
+          res.end();
+        }
+        return;
+      } catch (fallbackErr) {
+        logger.warn("Home assistant Gemini fallback failed", {
+          reason: fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr)
         });
       }
     }

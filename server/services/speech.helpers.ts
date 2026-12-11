@@ -528,3 +528,73 @@ export function isNativeBindingLoadError(err: unknown): boolean {
     /\.node['"\s]/i.test(msg)
   );
 }
+
+export function resolveSpeechNumThreads(opts: {
+  maxThreads?: number;
+  env?: Record<string, string | undefined>;
+  availableParallelism?: number;
+  cgroupV2CpuMax?: string | null;
+  cgroupV1QuotaUs?: string | null;
+  cgroupV1PeriodUs?: string | null;
+} = {}): number {
+  const maxThreads = Math.max(1, opts.maxThreads ?? 2);
+  const env = opts.env ?? process.env;
+
+  let cgroupV2Raw = opts.cgroupV2CpuMax;
+  if (cgroupV2Raw === undefined) {
+    try {
+      cgroupV2Raw = fs.existsSync("/sys/fs/cgroup/cpu.max")
+        ? fs.readFileSync("/sys/fs/cgroup/cpu.max", "utf8").trim()
+        : null;
+    } catch {
+      cgroupV2Raw = null;
+    }
+  }
+  if (cgroupV2Raw) {
+    const [quotaStr, periodStr] = cgroupV2Raw.trim().split(/\s+/);
+    const quota = Number(quotaStr);
+    const period = Number(periodStr);
+    if (quotaStr !== "max" && Number.isFinite(quota) && Number.isFinite(period) && quota > 0 && period > 0) {
+      const cgroupCpus = Math.max(1, Math.floor(quota / period));
+      return Math.max(1, Math.min(maxThreads, cgroupCpus));
+    }
+  }
+
+  let v1QuotaRaw = opts.cgroupV1QuotaUs;
+  let v1PeriodRaw = opts.cgroupV1PeriodUs;
+  if (v1QuotaRaw === undefined || v1PeriodRaw === undefined) {
+    try {
+      v1QuotaRaw = fs.existsSync("/sys/fs/cgroup/cpu/cpu.cfs_quota_us")
+        ? fs.readFileSync("/sys/fs/cgroup/cpu/cpu.cfs_quota_us", "utf8").trim()
+        : null;
+      v1PeriodRaw = fs.existsSync("/sys/fs/cgroup/cpu/cpu.cfs_period_us")
+        ? fs.readFileSync("/sys/fs/cgroup/cpu/cpu.cfs_period_us", "utf8").trim()
+        : null;
+    } catch {
+      v1QuotaRaw = null;
+      v1PeriodRaw = null;
+    }
+  }
+  if (v1QuotaRaw && v1PeriodRaw) {
+    const quota = Number(v1QuotaRaw);
+    const period = Number(v1PeriodRaw);
+    if (Number.isFinite(quota) && Number.isFinite(period) && quota > 0 && period > 0) {
+      const cgroupCpus = Math.max(1, Math.floor(quota / period));
+      return Math.max(1, Math.min(maxThreads, cgroupCpus));
+    }
+  }
+
+  const hostParallelism =
+    opts.availableParallelism ??
+    (typeof os.availableParallelism === "function" ? os.availableParallelism() : os.cpus().length) ??
+    1;
+  const normalizedHostCpus =
+    Number.isFinite(hostParallelism) && hostParallelism > 0 ? Math.floor(hostParallelism) : 1;
+
+  if (env.RENDER === "true" && normalizedHostCpus <= 1) {
+    return 1;
+  }
+
+  return Math.max(1, Math.min(maxThreads, normalizedHostCpus));
+}
+

@@ -115,6 +115,7 @@ export function useLiveStorefront() {
 
     let source: EventSource | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let reconnectDelayMs = 3000;
 
     const connectSse = () => {
       if (!active) return;
@@ -125,6 +126,7 @@ export function useLiveStorefront() {
 
       source.onopen = () => {
         if (!active) return;
+        reconnectDelayMs = 3000;
         setStreamConnected(true);
       };
 
@@ -150,7 +152,9 @@ export function useLiveStorefront() {
         source?.close();
         source = null;
         if (reconnectTimer) clearTimeout(reconnectTimer);
-        reconnectTimer = setTimeout(connectSse, 3000);
+        const delay = reconnectDelayMs;
+        reconnectDelayMs = Math.min(30_000, reconnectDelayMs * 2);
+        reconnectTimer = setTimeout(connectSse, delay);
       };
     };
 

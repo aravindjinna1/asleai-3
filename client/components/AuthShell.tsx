@@ -271,6 +271,20 @@ export function AuthShell({ initialMode = "login", initialToken = "" }: AuthShel
     router.replace("/workspace");
   }
 
+  async function fetchAuthWithRetry(url: string, init: RequestInit): Promise<Response> {
+    try {
+      const res = await fetch(url, init);
+      if (res.status >= 502 && res.status <= 504) {
+        await new Promise((r) => setTimeout(r, 1200));
+        return await fetch(url, init);
+      }
+      return res;
+    } catch {
+      await new Promise((r) => setTimeout(r, 1200));
+      return await fetch(url, init);
+    }
+  }
+
   async function handleGoogleAuth() {
     if (isSubmitting || isGoogleSubmitting) return;
     setFieldErrors({});
@@ -279,7 +293,7 @@ export function AuthShell({ initialMode = "login", initialToken = "" }: AuthShel
 
     try {
       const { idToken, email } = await signInWithGooglePopup();
-      const res = await fetch(apiUrl("/api/auth/google"), {
+      const res = await fetchAuthWithRetry(apiUrl("/api/auth/google"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -330,7 +344,7 @@ export function AuthShell({ initialMode = "login", initialToken = "" }: AuthShel
     setIsSubmitting(true);
 
     try {
-      const res = await fetch(apiUrl("/api/auth/login"), {
+      const res = await fetchAuthWithRetry(apiUrl("/api/auth/login"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -349,7 +363,10 @@ export function AuthShell({ initialMode = "login", initialToken = "" }: AuthShel
       }
       completeAuthRedirect(data.token, data.user, email);
     } catch {
-      setStatusMsg({ type: "error", text: "Network error while signing in." });
+      setStatusMsg({
+        type: "error",
+        text: "Unable to reach the server right now (it may be waking up or restarting). Please wait a few seconds and try again."
+      });
     } finally {
       setIsSubmitting(false);
     }
@@ -389,7 +406,7 @@ export function AuthShell({ initialMode = "login", initialToken = "" }: AuthShel
     setIsSubmitting(true);
 
     try {
-      const res = await fetch(apiUrl("/api/auth/register"), {
+      const res = await fetchAuthWithRetry(apiUrl("/api/auth/register"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -408,7 +425,10 @@ export function AuthShell({ initialMode = "login", initialToken = "" }: AuthShel
       }
       completeAuthRedirect(data.token, data.user, email);
     } catch {
-      setStatusMsg({ type: "error", text: "Network error while creating account." });
+      setStatusMsg({
+        type: "error",
+        text: "Unable to reach the server right now (it may be waking up or restarting). Please wait a few seconds and try again."
+      });
     } finally {
       setIsSubmitting(false);
     }
