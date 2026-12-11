@@ -1,9 +1,13 @@
 {
   "appName": "Quick Round AI",
   "appId": "com.quickroundai.desktop",
-  "remoteFrontendUrl": "https://ais-pre-7psttg3hor7une7xkr3vte-621274611024.asia-southeast1.run.app",
+  "remoteFrontendUrl": "https://asleai-3.vercel.app",
   "allowedOrigins": [
+    "https://asleai-3.vercel.app",
     "https://ais-pre-7psttg3hor7une7xkr3vte-621274611024.asia-southeast1.run.app"
+  ],
+  "backendOrigins": [
+    "https://quickroundai.onrender.com"
   ],
   "githubOwner": "quick-round-ai",
   "githubRepo": "quick-round-ai",

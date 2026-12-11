@@ -110,12 +110,24 @@ describe("desktop remote configuration & security boundaries", () => {
     expect(desktopConfig.isTrustedAuthOrPaymentPopupUrl("https://unknown-popup.example")).toBe(false);
   });
 
-  it("builds a restrictive CSP without unsafe-eval", () => {
+  it("builds a restrictive CSP without unsafe-eval while allowing Render HTTPS + WSS and local fallbacks", () => {
     const prodCfg = desktopConfig.resolveDesktopRuntimeConfig({ isPackaged: true, env: {} });
     const csp = desktopConfig.buildDesktopContentSecurityPolicy(prodCfg);
     expect(csp).toContain("object-src 'none'");
     expect(csp).toContain("base-uri 'self'");
     expect(csp).not.toContain("unsafe-eval");
+    expect(csp).toContain("https://asleai-3.vercel.app");
+    expect(csp).toContain("wss://asleai-3.vercel.app");
+    expect(csp).toContain("https://quickroundai.onrender.com");
+    expect(csp).toContain("wss://quickroundai.onrender.com");
+    expect(csp).toContain("http://localhost:3000");
+    expect(csp).toContain("ws://localhost:3000");
+  });
+
+  it("wires baselineFrontendFingerprint correctly in electron/main.js remote update checks", () => {
+    const mainSource = fs.readFileSync(path.resolve(__dirname, "..", "electron", "main.js"), "utf8");
+    expect(mainSource).toContain("baselineFingerprint: baselineFrontendFingerprint");
+    expect(mainSource).not.toContain('rootRes.headers["x-vercel-id"]');
   });
 });
 

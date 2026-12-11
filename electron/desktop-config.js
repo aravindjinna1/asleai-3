@@ -2,6 +2,7 @@ const fs = require("fs");
 const path = require("path");
 
 const LOCAL_DEV_PORT_DEFAULT = 3000;
+const DEFAULT_PRODUCTION_BACKEND_ORIGIN = "https://quickroundai.onrender.com";
 const DEFAULT_UPDATE_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000;
 const DEFAULT_FRONTEND_CHECK_INTERVAL_MS = 5 * 60 * 1000;
 
@@ -28,6 +29,19 @@ function normalizeHttpsOriginUrl(rawUrl) {
   try {
     const parsed = new URL(input);
     if (parsed.protocol !== "https:") return null;
+    if (parsed.username || parsed.password) return null;
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+function normalizeHttpOrHttpsOriginUrl(rawUrl) {
+  const input = String(rawUrl || "").trim();
+  if (!input) return null;
+  try {
+    const parsed = new URL(input);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
     if (parsed.username || parsed.password) return null;
     return parsed.origin;
   } catch {
@@ -92,6 +106,30 @@ function resolveDesktopRuntimeConfig({
     allowedOrigins.add(`http://127.0.0.1:${serverPort}`);
   }
 
+  const backendOrigins = new Set();
+  const defaultProdBackend = normalizeHttpOrHttpsOriginUrl(DEFAULT_PRODUCTION_BACKEND_ORIGIN);
+  if (defaultProdBackend) {
+    backendOrigins.add(defaultProdBackend);
+  }
+  if (Array.isArray(bundled.backendOrigins)) {
+    for (const candidate of bundled.backendOrigins) {
+      const origin = normalizeHttpOrHttpsOriginUrl(candidate);
+      if (origin) backendOrigins.add(origin);
+    }
+  }
+  if (!isPackaged) {
+    for (const rawBackendCandidate of [
+      env.QR_BACKEND_URL,
+      env.NEXT_PUBLIC_BACKEND_URL,
+      env.NEXT_PUBLIC_API_URL
+    ]) {
+      const origin = normalizeHttpOrHttpsOriginUrl(rawBackendCandidate);
+      if (origin) backendOrigins.add(origin);
+    }
+  }
+  backendOrigins.add(localDevOrigin);
+  backendOrigins.add(`http://127.0.0.1:${serverPort}`);
+
   const updateCheckIntervalMs = Math.max(
     60 * 1000,
     Number(bundled.updateCheckIntervalMs || DEFAULT_UPDATE_CHECK_INTERVAL_MS)
@@ -112,6 +150,7 @@ function resolveDesktopRuntimeConfig({
     remoteOrigin,
     startUrl: useRemoteFrontend ? remoteFrontendUrl : localDevOrigin,
     allowedOrigins: Array.from(allowedOrigins),
+    backendOrigins: Array.from(backendOrigins),
     githubOwner: String(bundled.githubOwner || "").trim(),
     githubRepo: String(bundled.githubRepo || "").trim(),
     updateChannel: String(bundled.updateChannel || "latest").trim() || "latest",
@@ -162,12 +201,23 @@ function isTrustedAuthOrPaymentPopupUrl(rawUrl) {
 }
 
 function buildDesktopContentSecurityPolicy(runtimeConfig) {
-  const appOrigins = runtimeConfig.allowedOrigins.length
-    ? runtimeConfig.allowedOrigins.join(" ")
-    : "'self'";
-  const wsOrigins = runtimeConfig.allowedOrigins
-    .map((origin) => origin.replace(/^https:/, "wss:").replace(/^http:/, "ws:"))
-    .join(" ");
+  const allowedOrigins = Array.isArray(runtimeConfig?.allowedOrigins)
+    ? runtimeConfig.allowedOrigins
+    : [];
+  const backendOrigins = Array.isArray(runtimeConfig?.backendOrigins)
+    ? runtimeConfig.backendOrigins
+    : [DEFAULT_PRODUCTION_BACKEND_ORIGIN];
+
+  const appOrigins = allowedOrigins.length ? allowedOrigins.join(" ") : "'self'";
+  const allConnectHttpOrigins = Array.from(new Set([...allowedOrigins, ...backendOrigins]));
+  const connectHttpList = allConnectHttpOrigins.join(" ");
+  const wsOrigins = Array.from(
+    new Set(
+      allConnectHttpOrigins.map((origin) =>
+        origin.replace(/^https:/i, "wss:").replace(/^http:/i, "ws:")
+      )
+    )
+  ).join(" ");
 
   const directives = [
     `default-src 'self' ${appOrigins}`,
@@ -175,7 +225,7 @@ function buildDesktopContentSecurityPolicy(runtimeConfig) {
     `style-src 'self' 'unsafe-inline' ${appOrigins} https://fonts.googleapis.com`,
     `img-src 'self' data: blob: https: ${appOrigins}`,
     `font-src 'self' data: https://fonts.gstatic.com ${appOrigins}`,
-    `connect-src 'self' ${appOrigins} ${wsOrigins} https://apis.google.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://*.firebaseapp.com https://*.web.app https://api.razorpay.com https://lumberjack.razorpay.com https://checkout.razorpay.com`,
+    `connect-src 'self' ${connectHttpList} ${wsOrigins} https://apis.google.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://*.firebaseapp.com https://*.web.app https://api.razorpay.com https://lumberjack.razorpay.com https://checkout.razorpay.com`,
     `frame-src 'self' ${appOrigins} https://accounts.google.com https://*.firebaseapp.com https://*.web.app https://api.razorpay.com https://checkout.razorpay.com`,
     `media-src 'self' blob: mediastream: ${appOrigins}`,
     `worker-src 'self' blob: ${appOrigins}`,
@@ -186,8 +236,10 @@ function buildDesktopContentSecurityPolicy(runtimeConfig) {
 }
 
 module.exports = {
+  DEFAULT_PRODUCTION_BACKEND_ORIGIN,
   readBundledDesktopConfig,
   normalizeHttpsOriginUrl,
+  normalizeHttpOrHttpsOriginUrl,
   normalizeHttpsTargetUrl,
   resolveDesktopRuntimeConfig,
   isTrustedAppUrl,

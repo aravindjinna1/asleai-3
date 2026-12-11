@@ -790,7 +790,6 @@ async function fetchCurrentFrontendFingerprint() {
   if (rootRes.ok) {
     const headerFp =
       rootRes.headers["etag"] ||
-      rootRes.headers["x-vercel-id"] ||
       rootRes.headers["last-modified"] ||
       "";
     return extractFrontendFingerprint(String(headerFp));
@@ -912,7 +911,7 @@ async function checkRemoteFrontendUpdate(reason = "periodic") {
     }
     const currentUrl = mainWin.webContents?.getURL?.() || "";
     const decision = shouldTriggerFrontendRefresh({
-      baselineFingerprint,
+      baselineFingerprint: baselineFrontendFingerprint,
       latestFingerprint,
       activityState,
       currentUrl
